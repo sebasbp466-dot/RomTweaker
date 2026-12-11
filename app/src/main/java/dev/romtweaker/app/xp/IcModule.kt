@@ -67,12 +67,23 @@ object IcModule {
             val opt = android.app.ActivityOptions.makeCustomAnimation(app, 0, 0).toBundle()
             app.startActivity(i, opt)
             Ev.info(x, TAG, "lp: galería lanzada")
-            minimizeKg()
             true
         } catch (e: Throwable) {
             Ev.warn(x, TAG, "lp: fallo al lanzar " + Log.getStackTraceString(e))
             false
         }
+    }
+
+    private var lastWarm = 0L
+
+    /** Despierta el proceso de la app mientras el dedo sigue pulsando, para que la galería abra sin esperar (arranque en frío). */
+    private fun prewarm(ctx: android.content.Context) {
+        try {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastWarm < 20000L) return
+            lastWarm = now
+            ctx.sendBroadcast(android.content.Intent("dev.romtweaker.app.PREWARM").setClassName("dev.romtweaker.app", "dev.romtweaker.app.ModuleEventReceiver"))
+        } catch (e: Throwable) { Ev.swallow(e) }
     }
 
     private var lpRun: Runnable? = null
@@ -123,16 +134,14 @@ object IcModule {
             if (ev.y < h * 0.10f || ev.y > h * 0.82f) return
             lpX = ev.x; lpY = ev.y
             lpKg = v.findViewById<View>(id)
-            val pr = Runnable { lpPress = null; lpKg?.animate()?.scaleX(0.94f)?.scaleY(0.94f)?.setDuration(240)?.start() }
-            lpPress = pr
-            v.postDelayed(pr, 260)
+            prewarm(v.context)
             val r = Runnable {
                 lpRun = null
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 launchGallery(x)
             }
             lpRun = r
-            v.postDelayed(r, 650)
+            v.postDelayed(r, 560)
         } else if (lpRun != null) {
             val slop = android.view.ViewConfiguration.get(v.context).scaledTouchSlop * 1.5f
             val cancel = when (act) {
@@ -143,7 +152,6 @@ object IcModule {
             if (cancel) {
                 lpRun?.let { v.removeCallbacks(it) }; lpRun = null
                 lpPress?.let { v.removeCallbacks(it) }; lpPress = null
-                lpKg?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(200)?.start()
             }
         }
     }

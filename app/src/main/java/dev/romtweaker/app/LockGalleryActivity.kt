@@ -47,7 +47,7 @@ object StudioPresets {
 
     private const val W = 0xFFFFFFFF.toInt()
     val icPages = 5
-    val cats: List<String> = listOf("Diseños", "Centrados", "HyperOS 2", "Agujas", "Palabras", "Clásicos", "Cristal", "Revista", "Material You", "Neón", "Color", "Mezcla", "Vertical", "Contorno") + (0 until icPages).map { "Iconify ${it * 12 + 1}–${it * 12 + 12}" }
+    val cats: List<String> = listOf("Diseños", "HyperOS 4", "Centrados", "HyperOS 2", "Agujas", "Palabras", "Clásicos", "Cristal", "Revista", "Material You", "Neón", "Color", "Mezcla", "Vertical", "Contorno") + (0 until icPages).map { "Iconify ${it * 12 + 1}–${it * 12 + 12}" }
 
     private fun st(name: String, cat: String, f: StudioCfg.() -> Unit): P {
         val c = StudioCfg()
@@ -59,6 +59,15 @@ object StudioPresets {
         st(name, cat) { this.layout = layout; wght = w; wdth = wd; rond = ro; this.fx = fx; this.tr = tr; this.color = color; this.size = size; this.font = font; this.ol = ol }
 
     private val base: List<P> = listOf(
+        // HyperOS 4: cifras altas y finas (usan el alto libre del marco)
+        st("Torre fina", "HyperOS 4") { layout = "stack"; font = "antonio"; wght = 100; xs = 80; ys = 150; fx = "glass"; tr = 28; size = 200; gap = 6 },
+        st("Obelisco", "HyperOS 4") { layout = "col"; font = "antonio"; wght = 100; xs = 90; ys = 120; fx = "glass"; tr = 25; size = 190; gap = 8 },
+        st("Cinta alta", "HyperOS 4") { layout = "inline"; font = "antonio"; wght = 100; xs = 70; ys = 230; fx = "solid"; size = 300 },
+        st("Cristal alto", "HyperOS 4") { layout = "stack"; wght = 200; wdth = 35; xs = 90; ys = 140; fx = "glass"; tr = 35; size = 230 },
+        st("Mezcla alta", "HyperOS 4") { layout = "stack"; font = "anton"; ys = 135; fx = "blend"; tr = 10; size = 190 },
+        st("Neblina", "HyperOS 4") { layout = "stack"; font = "bigshoulders"; wght = 300; xs = 90; ys = 160; fx = "overlay"; tr = 20; size = 210 },
+        st("Doble alto", "HyperOS 4") { layout = "stack"; wght = 120; wdth = 40; xs = 85; ys = 170; fx = "solid"; size = 200; c2 = 0xFFFFB36B.toInt() },
+        st("Rojo alto", "HyperOS 4") { layout = "stack"; font = "bebas"; ys = 140; fx = "solid"; size = 200; color = 0xFFFF4D4D.toInt() },
         // Centrados al estilo Xiaomi: alto y fino, pesado condensado, Didone, escalonado...
         st("Alto fino", "Centrados") { layout = "stack"; wght = 160; wdth = 35; fx = "solid"; size = 235 },
         st("Pesado condensado", "Centrados") { layout = "stack"; wght = 900; wdth = 35; fx = "solid"; size = 225 },
@@ -503,25 +512,33 @@ class HxIcon(ctx: Context, private val kind: Int) : View(ctx) {
 
 /** Miniatura de pantalla de bloqueo con el reloj escalado (galería y panel del editor). */
 object StudioTile {
-    fun make(ctx: Context, cfg: StudioCfg, pw: Int, ph: Int, radiusDp: Float, bg: Bitmap): FrameLayout {
+    fun make(ctx: Context, cfg: StudioCfg, pw: Int, ph: Int, radiusDp: Float, bg: Bitmap, live: Boolean = false): FrameLayout {
+        val card = FrameLayout(ctx)
+        fill(card, ctx, cfg, pw, ph, radiusDp, bg, live)
+        return card
+    }
+
+    /** Rellena una tarjeta vacía (así la galería solo construye las que se ven). */
+    fun fill(card: FrameLayout, ctx: Context, cfg: StudioCfg, pw: Int, ph: Int, radiusDp: Float, bg: Bitmap, live: Boolean = false) {
         val dm = ctx.resources.displayMetrics
         val sw = dm.widthPixels
         val sh = dm.heightPixels
         val k = pw / sw.toFloat()
-        val card = FrameLayout(ctx)
         val iv = ImageView(ctx)
         iv.scaleType = ImageView.ScaleType.CENTER_CROP
         iv.setImageBitmap(bg)
         card.addView(iv, FrameLayout.LayoutParams(-1, -1))
         val dim = View(ctx)
         dim.setBackgroundColor(0x26000000)
+        dim.tag = "dim"
         card.addView(dim, FrameLayout.LayoutParams(-1, -1))
         val screen = FrameLayout(ctx)
         val clk = StudioClock(ctx)
-        clk.sample = true
+        clk.sample = !live
         clk.applyConfig(cfg)
         val clp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-        clp.topMargin = (cfg.top * dm.density).toInt()
+        clp.topMargin = (maxOf(cfg.top, 42f) * dm.density).toInt()
+        clk.translationX = cfg.cx / 100f * sw
         screen.addView(clk, clp)
         screen.pivotX = 0f
         screen.pivotY = 0f
@@ -544,7 +561,6 @@ object StudioTile {
         card.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, rad) }
         }
-        return card
     }
 }
 
@@ -614,6 +630,7 @@ class LockGalleryActivity : Activity() {
         val darkBg = View(this)
         darkBg.setBackgroundColor(0xFF0A0B0F.toInt())
         darkBg.alpha = 0f
+        darkBgV = darkBg
         root.addView(darkBg, FrameLayout.LayoutParams(-1, -1))
         // resplandor ambiental con los colores de tu fondo, que "respira"
         glowV = View(this)
@@ -703,35 +720,105 @@ class LockGalleryActivity : Activity() {
         stage.setOnTouchListener { _, e -> touch(e); true }
         setContentView(root)
 
-        // Entrada: la pantalla de bloqueo "se aleja" y aparece la galería
+        introTransition()
+    }
+
+    private lateinit var darkBgV: View
+    private var introA = 1f
+    private var introOn = false
+    private var introAnim: ValueAnimator? = null
+    private var liveDim: View? = null
+
+    private fun fillCard(pg: Page, j: Int, c: FrameLayout) {
+        val pr = pg.items.getOrNull(j) ?: return
+        val live = pg.cat == "Para ti" && pr.name == "Actual"
+        try {
+            StudioTile.fill(c, this, pr.cfg, pw, ph, 28f, bgRef ?: Hx.bgBitmap(this), live)
+            if (live) liveDim = c.findViewWithTag("dim")
+        } catch (e: Throwable) { RtLog.swallow(e) }
+    }
+
+    /**
+     * Entrada estilo HyperOS 4: el primer fotograma es el bloqueo (la tarjeta "Actual" a pantalla completa, igual que el real);
+     * enseguida se encoge hasta la tarjeta, el fondo se oscurece y aparecen los botones y las tarjetas vecinas.
+     */
+    private fun introTransition() {
+        val d0 = resources.displayMetrics.density
+        val k0 = sw / pw.toFloat()
+        introOn = true
+        introA = 0f
         stage.pivotX = sw / 2f
         stage.pivotY = cy
-        stage.scaleX = 1f / 0.54f
-        stage.scaleY = 1f / 0.54f
+        stage.scaleX = k0
+        stage.scaleY = k0
+        stage.translationY = sh / 2f - cy
         topBar.alpha = 0f
-        nameTv.alpha = 0f
+        topBar.translationY = -10f * d0
+        nameTv.translationY = 18f * d0
         layoutAll()
-        val spring = android.view.animation.Interpolator { t -> (1.0 - Math.exp(-6.5 * t) * Math.cos(7.0 * t)).toFloat() }
-        stage.animate().scaleX(1f).scaleY(1f).setDuration(700).setInterpolator(spring).start()
-        darkBg.animate().alpha(0.96f).setDuration(520).setInterpolator(DecelerateInterpolator(1.5f)).start()
-        topBar.animate().alpha(1f).setStartDelay(300).setDuration(320).start()
-        // entrada escalonada de las tarjetas, brillo y respiración del resplandor
-        val d0 = resources.displayMetrics.density
-        pages.getOrNull(0)?.let { p0 ->
-            for ((j, c) in p0.cards.withIndex()) {
-                val dj = Math.abs(j - p0.pos)
+        root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                root.viewTreeObserver.removeOnPreDrawListener(this)
+                root.postDelayed({ if (introOn) runIntro() }, 70)
+                return true
             }
-        }
-        glowV.animate().alpha(1f).setDuration(900).withEndAction(object : Runnable {
-            var up = false
-            override fun run() {
-                if (!glowV.isAttachedToWindow) return
-                up = !up
-                glowV.animate().alpha(if (up) 0.62f else 1f).setDuration(3200).setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).withEndAction(this).start()
-            }
-        }).start()
-        nameTv.translationY = 24f * d0
-        nameTv.animate().translationY(0f).setStartDelay(420).setDuration(500).setInterpolator(DecelerateInterpolator(2f)).start()
+        })
+    }
+
+    private fun runIntro() {
+        try {
+            val ease = android.view.animation.PathInterpolator(0.16f, 1f, 0.3f, 1f)
+            stage.animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(380).setInterpolator(ease).start()
+            darkBgV.animate().alpha(0.96f).setDuration(300).setInterpolator(DecelerateInterpolator(1.4f)).start()
+            topBar.animate().alpha(1f).translationY(0f).setStartDelay(120).setDuration(260).setInterpolator(DecelerateInterpolator(1.6f)).start()
+            nameTv.animate().translationY(0f).setStartDelay(120).setDuration(380).setInterpolator(DecelerateInterpolator(2f)).start()
+            val a = ValueAnimator.ofFloat(0f, 1f)
+            a.startDelay = 80
+            a.duration = 340
+            a.interpolator = DecelerateInterpolator(1.5f)
+            a.addUpdateListener { introA = it.animatedValue as Float; layoutAll() }
+            a.addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(an: android.animation.Animator) { introA = 1f; introOn = false; layoutAll() }
+            })
+            introAnim = a
+            a.start()
+        } catch (e: Throwable) { RtLog.swallow(e); finishIntro() }
+    }
+
+    /** Termina la entrada de golpe (si el usuario toca antes de que acabe). */
+    private fun finishIntro() {
+        if (!introOn && introA >= 1f) return
+        introOn = false
+        introAnim?.cancel()
+        stage.animate().cancel()
+        darkBgV.animate().cancel()
+        topBar.animate().cancel()
+        nameTv.animate().cancel()
+        stage.scaleX = 1f
+        stage.scaleY = 1f
+        stage.translationY = 0f
+        darkBgV.alpha = 0.96f
+        topBar.alpha = 1f
+        topBar.translationY = 0f
+        nameTv.translationY = 0f
+        introA = 1f
+        layoutAll()
+    }
+
+    /** Salida estilo HyperOS 4: la tarjeta elegida crece hasta ocupar la pantalla mientras se apagan la interfaz y el fondo oscuro. */
+    private fun outro(done: () -> Unit) {
+        finishIntro()
+        anim?.cancel()
+        val k0 = sw / pw.toFloat()
+        val ease = android.view.animation.PathInterpolator(0.3f, 0f, 0.1f, 1f)
+        stage.animate().scaleX(k0).scaleY(k0).translationY(sh / 2f - cy).rotationX(0f).rotationY(0f).setDuration(300).setInterpolator(ease).start()
+        darkBgV.animate().alpha(0f).setStartDelay(60).setDuration(240).start()
+        topBar.animate().alpha(0f).setDuration(140).start()
+        val a = ValueAnimator.ofFloat(1f, 0f)
+        a.duration = 200
+        a.addUpdateListener { introA = it.animatedValue as Float; layoutAll() }
+        a.start()
+        root.animate().alpha(0f).setStartDelay(170).setDuration(150).withEndAction { done() }.start()
     }
 
     private var bgRef: Bitmap? = null
@@ -819,9 +906,8 @@ class LockGalleryActivity : Activity() {
     private fun build(pg: Page) {
         if (pg.built) return
         pg.built = true
-        val bg = bgRef ?: Hx.bgBitmap(this)
         for (pr in pg.items) {
-            val card = StudioTile.make(this, pr.cfg, pw, ph, 28f, bg)
+            val card = FrameLayout(this)
             val lp = FrameLayout.LayoutParams(pw, ph, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             lp.topMargin = (cy - ph / 2f).toInt()
             pg.view.addView(card, lp)
@@ -852,21 +938,22 @@ class LockGalleryActivity : Activity() {
                 pg.view.scaleY = 1f - 0.22f * k
                 pg.view.alpha = 1f - k
             }
-            pg.title.alpha = (1f - ad * 1.7f).coerceIn(0f, 1f)
+            pg.title.alpha = (1f - ad * 1.7f).coerceIn(0f, 1f) * introA
             pg.title.translationY = d.coerceIn(-1f, 1f) * Hx.dp(this, 30f)
             val n = pg.items.size
             for ((j, c) in pg.cards.withIndex()) {
                 var dj = j - pg.pos
                 dj -= n * Math.floor(((dj + n / 2f) / n).toDouble()).toFloat()
                 val a2 = abs(dj)
-                if (a2 > 2.3f) { c.visibility = View.INVISIBLE; continue }
+                if (a2 > (if (ad < 0.6f) 2.3f else 1.2f)) { c.visibility = View.INVISIBLE; continue }
+                if (c.childCount == 0) fillCard(pg, j, c)
                 c.visibility = View.VISIBLE
                 val sg = if (dj < 0) -1f else 1f
-                c.translationX = if (a2 <= 1f) dj * hstep else sg * (hstep + (a2 - 1f) * pw * 0.32f)
+                c.translationX = (if (a2 <= 1f) dj * hstep else sg * (hstep + (a2 - 1f) * pw * 0.32f)) + (if (a2 > 0.5f) sg * (1f - introA) * pw * 0.28f else 0f)
                 val sc = if (a2 <= 1f) 1f - 0.40f * a2 else 0.60f - 0.08f * (a2 - 1f)
                 c.scaleX = sc
                 c.scaleY = sc
-                c.alpha = 1f
+                c.alpha = if (a2 < 0.5f) 1f else introA
                 c.rotationY = 0f
                 c.translationZ = 10f * (1f - min(1f, a2))
             }
@@ -875,8 +962,9 @@ class LockGalleryActivity : Activity() {
         val near = (1f - abs(vpos - vpos.roundToInt()) * 3f).coerceIn(0f, 1f)
         val nearH = (1f - abs(pg.pos - pg.pos.roundToInt()) * 3f).coerceIn(0f, 1f)
         val a = min(near, nearH)
-        custBtn.alpha = a
-        nameTv.alpha = a
+        custBtn.alpha = a * introA
+        nameTv.alpha = a * introA
+        liveDim?.alpha = introA
         val i = idx(pg)
         pg.items.getOrNull(i)?.let { nameTv.text = it.name }
         val key = cur() * 1000 + i
@@ -902,6 +990,7 @@ class LockGalleryActivity : Activity() {
         if (busy) return
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                finishIntro()
                 anim?.cancel()
                 vt?.recycle()
                 vt = VelocityTracker.obtain()
@@ -1040,8 +1129,7 @@ class LockGalleryActivity : Activity() {
     private fun leave() {
         if (busy) return
         busy = true
-        root.animate().alpha(0f).scaleX(1.08f).scaleY(1.08f).setDuration(240).setInterpolator(DecelerateInterpolator())
-            .withEndAction { finish(); overridePendingTransition(0, 0) }.start()
+        outro { finish(); overridePendingTransition(0, 0) }
     }
 
     /** Aplica el estilo elegido sin pasar por el editor. */
@@ -1055,8 +1143,7 @@ class LockGalleryActivity : Activity() {
         StudioRecents.add(this, pr.cfg.enc())
         val pushed = StudioPush.push(p)
         Toast.makeText(this, if (pushed) "Aplicado: ${pr.name}" else "Guardado, pero el módulo LSPosed no está activo", Toast.LENGTH_LONG).show()
-        root.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(260).setInterpolator(DecelerateInterpolator())
-            .withEndAction { finish(); overridePendingTransition(0, 0) }.start()
+        outro { finish(); overridePendingTransition(0, 0) }
     }
 
     override fun onBackPressed() { leave() }

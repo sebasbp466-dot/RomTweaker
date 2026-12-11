@@ -63,6 +63,7 @@ class StudioCfg {
     var shadow = 0      // sombra 0..100
     var cmode = 0       // 0 manual, 1 adaptar al fondo, 2 Material You, 3 Material You dúo, 5 colores originales (Iconify)
     var xs = 100        // estiramiento horizontal %
+    var ys = 100        // estiramiento vertical %
     var gap = 10        // separación entre líneas %
     var sig = ""        // firma
     var datef = 0       // formato de fecha
@@ -70,7 +71,7 @@ class StudioCfg {
     var depth = 0       // 1 = sujeto del fondo por delante del reloj
     var cs = ""         // diseño personalizado (JSON) para layout "custom"
 
-    fun enc(): String = "layout=$layout;wght=$wght;wdth=$wdth;rond=$rond;slnt=$slnt;fx=$fx;tr=$tr;color=$color;size=$size;top=$top;cx=$cx;sc=$sc;date=${if (date) 1 else 0};font=$font;ol=$ol;ic=$ic;c2=$c2;glow=$glow;shadow=$shadow;cmode=$cmode;xs=$xs;gap=$gap;datef=$datef;an=$an;depth=$depth;cs=" + java.net.URLEncoder.encode(cs, "UTF-8") + ";sig=" + java.net.URLEncoder.encode(sig, "UTF-8")
+    fun enc(): String = "layout=$layout;wght=$wght;wdth=$wdth;rond=$rond;slnt=$slnt;fx=$fx;tr=$tr;color=$color;size=$size;top=$top;cx=$cx;sc=$sc;date=${if (date) 1 else 0};font=$font;ol=$ol;ic=$ic;c2=$c2;glow=$glow;shadow=$shadow;cmode=$cmode;xs=$xs;ys=$ys;gap=$gap;datef=$datef;an=$an;depth=$depth;cs=" + java.net.URLEncoder.encode(cs, "UTF-8") + ";sig=" + java.net.URLEncoder.encode(sig, "UTF-8")
     fun copy(): StudioCfg = parse(enc())
 
     fun assign(p: StudioCfg) { styleFrom(p); top = p.top; cx = p.cx; sc = p.sc; date = p.date; sig = p.sig; datef = p.datef; depth = p.depth }
@@ -78,7 +79,7 @@ class StudioCfg {
     /** Copia solo el estilo (no la posición, escala, firma ni formato de fecha). */
     fun styleFrom(p: StudioCfg) {
         layout = p.layout; wght = p.wght; wdth = p.wdth; rond = p.rond; slnt = p.slnt; fx = p.fx; tr = p.tr; color = p.color
-        size = p.size; font = p.font; ol = p.ol; ic = p.ic; c2 = p.c2; glow = p.glow; shadow = p.shadow; cmode = p.cmode; xs = p.xs; gap = p.gap; an = p.an; cs = p.cs
+        size = p.size; font = p.font; ol = p.ol; ic = p.ic; c2 = p.c2; glow = p.glow; shadow = p.shadow; cmode = p.cmode; xs = p.xs; ys = p.ys; gap = p.gap; an = p.an; cs = p.cs
     }
 
     companion object {
@@ -113,6 +114,7 @@ class StudioCfg {
                         "shadow" -> c.shadow = v.toInt()
                         "cmode" -> c.cmode = v.toInt()
                         "xs" -> c.xs = v.toInt()
+                        "ys" -> c.ys = v.toInt()
                         "gap" -> c.gap = v.toInt()
                         "datef" -> c.datef = v.toInt()
                         "an" -> c.an = v.toInt()
@@ -419,7 +421,10 @@ class DigitsView(ctx: Context) : View(ctx) {
     private var capH = 0f
     var pad = 0f
         private set
-    private var rawW = 0f
+    var rawW = 0f
+        private set
+    var rawH = 0f
+        private set
     private var wk = ""
 
     private fun words(): Array<String> {
@@ -476,9 +481,9 @@ class DigitsView(ctx: Context) : View(ctx) {
         """
     }
 
-    private fun px(): Float {
+    private fun px(layout: String = cfg.layout): Float {
         val d = resources.displayMetrics.density
-        return cfg.size * d * cfg.sc / 100f * (when (cfg.layout) { "stack", "grid", "diag" -> 1f; "col" -> 0.78f; "words" -> 0.5f; else -> 0.55f })
+        return cfg.size * d * cfg.sc / 100f * (when (layout) { "stack", "grid", "diag" -> 1f; "col" -> 0.78f; "words" -> 0.5f; else -> 0.55f })
     }
 
     private fun setup(size: Float) {
@@ -519,40 +524,57 @@ class DigitsView(ctx: Context) : View(ctx) {
 
     init { refresh() }
 
-    fun inner(): RectF = RectF(pad * 0.55f, pad * 0.55f, width - pad * 0.55f, height - pad * 0.55f)
+    fun inner(): RectF {
+        val ix = pad * 0.55f * cfg.xs / 100f
+        val iy = pad * 0.55f * cfg.ys / 100f
+        return RectF(ix, iy, width - ix, height - iy)
+    }
+
+    /** Tamaño natural del marco (sin estirar) de una disposición; sirve para elegir la disposición según la forma del marco. */
+    fun natInnerFor(layout: String): FloatArray {
+        val d = natDims(layout)
+        return floatArrayOf(maxOf(1f, d[0] - 1.1f * d[3]), maxOf(1f, d[1] - 1.1f * d[3]))
+    }
 
     private fun dw(): Float { var w = 0f; for (ch in (hh + mm)) w = maxOf(w, p.measureText(ch.toString())); return w }
 
-    override fun onMeasure(ws: Int, hs: Int) {
-        val size = px()
+    /** Medidas naturales (sin estirar) de una disposición: [ancho, alto, altura de cifra, margen]. */
+    private fun natDims(layout: String): FloatArray {
+        val size = px(layout)
         setup(size)
         val r = Rect()
         p.getTextBounds("0", 0, 1, r)
-        capH = r.height().toFloat()
-        pad = size * (0.10f + cfg.glow / 100f * 0.22f + cfg.shadow / 100f * 0.06f)
+        val cap = r.height().toFloat()
+        val pd = size * (0.10f + cfg.glow / 100f * 0.22f + cfg.shadow / 100f * 0.06f)
         val g = cfg.gap / 100f
-        var w: Float
+        val w: Float
         val h: Float
-        if (cfg.layout == "words") {
-            val ws = words()
+        if (layout == "words") {
+            val wd = words()
             val sm = size * 0.40f
             p.textSize = sm
-            var mw = maxOf(p.measureText(ws[0]), p.measureText(ws[2]))
+            var mw = maxOf(p.measureText(wd[0]), p.measureText(wd[2]))
             p.textSize = size
-            mw = maxOf(mw, p.measureText(ws[1]))
-            rawW = mw + 2 * pad
-            setMeasuredDimension((rawW * cfg.xs / 100f).toInt() + 1, (size * 1.45f + 2 * pad).toInt() + 1)
-            return
+            mw = maxOf(mw, p.measureText(wd[1]))
+            return floatArrayOf(mw + 2 * pd, size * 1.45f + 2 * pd, cap, pd)
         }
-        when (cfg.layout) {
-            "stack" -> { w = maxOf(p.measureText(hh), p.measureText(mm)); h = capH * (2f + g) }
-            "col" -> { w = dw(); h = capH * (4f + 3f * g) }
-            "grid" -> { w = dw() * 2.3f; h = capH * (2f + g) + capH * 0.32f }
-            "diag" -> { w = maxOf(p.measureText(hh), p.measureText(mm)) * 1.65f; h = capH * (2f + g) }
-            else -> { w = p.measureText("$hh:$mm"); h = capH }
+        when (layout) {
+            "stack" -> { w = maxOf(p.measureText(hh), p.measureText(mm)); h = cap * (2f + g) }
+            "col" -> { w = dw(); h = cap * (4f + 3f * g) }
+            "grid" -> { w = dw() * 2.3f; h = cap * (2f + g) + cap * 0.32f }
+            "diag" -> { w = maxOf(p.measureText(hh), p.measureText(mm)) * 1.65f; h = cap * (2f + g) }
+            else -> { w = p.measureText("$hh:$mm"); h = cap }
         }
-        rawW = w + 2 * pad
-        setMeasuredDimension((rawW * cfg.xs / 100f).toInt() + 1, (h + 2 * pad).toInt() + 1)
+        return floatArrayOf(w + 2 * pd, h + 2 * pd, cap, pd)
+    }
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val d = natDims(cfg.layout)
+        rawW = d[0]
+        rawH = d[1]
+        capH = d[2]
+        pad = d[3]
+        setMeasuredDimension((rawW * cfg.xs / 100f).toInt() + 1, (rawH * cfg.ys / 100f).toInt() + 1)
     }
 
     override fun onDraw(c: Canvas) {
@@ -563,14 +585,14 @@ class DigitsView(ctx: Context) : View(ctx) {
         val solid = !StudioFx.needs(cfg)
         if (solid) {
             p.color = c1
-            if (c2 != 0) p.shader = LinearGradient(0f, pad, 0f, height - pad, c1, c2, Shader.TileMode.CLAMP)
+            if (c2 != 0) p.shader = LinearGradient(0f, pad, 0f, rawH - pad, c1, c2, Shader.TileMode.CLAMP)
             val sz = p.textSize
             if (cfg.glow > 0) p.setShadowLayer(sz * cfg.glow / 100f * 0.2f + 1f, 0f, 0f, c1)
             else if (cfg.shadow > 0) { val rr = sz * cfg.shadow / 100f * 0.06f + 1f; p.setShadowLayer(rr, 0f, rr * 0.4f, 0x99000000.toInt()) }
         }
         c.save()
         c.translate(width / 2f, 0f)
-        c.scale(cfg.xs / 100f, 1f)
+        c.scale(cfg.xs / 100f, cfg.ys / 100f)
         c.translate(-rawW / 2f, 0f)
         val x = rawW / 2f
         val g = cfg.gap / 100f
@@ -835,6 +857,10 @@ class StudioClock(ctx: Context) : LinearLayout(ctx) {
         set(v) { field = v; refreshSig(); invalidate() }
     var hot = false
         set(v) { field = v; invalidate() }
+    /** El editor lo activa mientras se arrastra el tirador de la esquina. */
+    var resizing = false
+        set(v) { field = v; invalidate() }
+    var info = ""
     private val op = Paint(Paint.ANTI_ALIAS_FLAG)
     private var cyc = RectF()
 
@@ -940,8 +966,8 @@ class StudioClock(ctx: Context) : LinearLayout(ctx) {
             val k = (c.sc / 100f) * (c.size / 170f)
             holder.pivotX = holder.width / 2f
             holder.pivotY = 0f
-            holder.scaleX = k
-            holder.scaleY = k
+            holder.scaleX = k * c.xs / 100f
+            holder.scaleY = k * c.ys / 100f
             if (c.cmode != 5 && holder.childCount > 0) tintAll(holder, cols.first, c.glow / 100f * 18f * resources.displayMetrics.density)
             StudioFx.apply(holder, c, cols.first, cols.second)
         } else if (cu) {
@@ -970,18 +996,14 @@ class StudioClock(ctx: Context) : LinearLayout(ctx) {
     fun sigHit(x: Float, y: Float): Boolean = edit && sigTv.visibility == VISIBLE && x >= sigTv.left - 20 && x <= sigTv.right + 20 && y >= sigTv.top - 20 && y <= sigTv.bottom + 20
     fun dateHit(x: Float, y: Float): Boolean = edit && dateTv.visibility == VISIBLE && x >= dateTv.left - 20 && x <= dateTv.right + 20 && y >= dateTv.top - 20 && y <= dateTv.bottom + 20
 
-    override fun dispatchDraw(c: Canvas) {
-        super.dispatchDraw(c)
-        if (!edit) return
+    /** Rectángulo del marco del reloj (en coordenadas del propio reloj): el mismo que se dibuja en el editor. */
+    fun frame(): RectF {
         val d = resources.displayMetrics.density
-        op.style = Paint.Style.STROKE
-        op.strokeWidth = (if (hot) 2.4f else 1.4f) * d
-        op.color = if (hot) 0xFFFFFFFF.toInt() else 0xB3FFFFFF.toInt()
-        val ic = cfg.ic > 0
         val r = RectF()
-        if (ic) {
-            val k = holder.scaleX
-            r.set(holder.left + holder.width * (1 - k) / 2f, holder.top.toFloat(), holder.right - holder.width * (1 - k) / 2f, holder.top + holder.height * k)
+        if (cfg.ic > 0) {
+            val kx = holder.scaleX
+            val ky = holder.scaleY
+            r.set(holder.left + holder.width * (1 - kx) / 2f, holder.top.toFloat(), holder.right - holder.width * (1 - kx) / 2f, holder.top + holder.height * ky)
             r.inset(-6 * d, -6 * d)
         } else if (custom.visibility == VISIBLE) {
             val i = custom.inner()
@@ -993,6 +1015,17 @@ class StudioClock(ctx: Context) : LinearLayout(ctx) {
             val i = digits.inner()
             r.set(digits.left + i.left, digits.top + i.top, digits.left + i.right, digits.top + i.bottom)
         }
+        return r
+    }
+
+    override fun dispatchDraw(c: Canvas) {
+        super.dispatchDraw(c)
+        if (!edit) return
+        val d = resources.displayMetrics.density
+        op.style = Paint.Style.STROKE
+        op.strokeWidth = (if (hot) 2.4f else 1.4f) * d
+        op.color = if (resizing) 0xFF3D8BFF.toInt() else if (hot) 0xFFFFFFFF.toInt() else 0xB3FFFFFF.toInt()
+        val r = frame()
         c.drawRoundRect(r, 16 * d, 16 * d, op)
         if (dateTv.visibility == VISIBLE) {
             val q = RectF(dateTv.left - 12 * d, dateTv.top - 4 * d, dateTv.right + 12 * d, dateTv.bottom + 4 * d)
@@ -1002,25 +1035,33 @@ class StudioClock(ctx: Context) : LinearLayout(ctx) {
             val q = RectF(sigTv.left - 12 * d, sigTv.top - 4 * d, sigTv.right + 12 * d, sigTv.bottom + 4 * d)
             c.drawRoundRect(q, q.height() / 2f, q.height() / 2f, op)
         }
-        // icono "cambiar disposición" (arco con flecha) en la esquina inferior derecha del marco
-        val cx = r.right - 16 * d
-        val cy = r.bottom - 16 * d
-        cyc.set(cx - 22 * d, cy - 22 * d, cx + 22 * d, cy + 22 * d)
-        val fp = Paint(Paint.ANTI_ALIAS_FLAG)
-        fp.color = 0x55000000
-        c.drawCircle(cx, cy, 13 * d, fp)
-        op.strokeCap = Paint.Cap.ROUND
-        op.strokeWidth = 1.6f * d
-        op.color = 0xFFFFFFFF.toInt()
-        val ar = RectF(cx - 6 * d, cy - 6 * d, cx + 6 * d, cy + 6 * d)
-        c.drawArc(ar, 200f, 250f, false, op)
-        val ang = Math.toRadians(90.0 - 0.0)
-        val ex = cx + 6 * d * Math.cos(Math.toRadians(450.0)).toFloat()
-        val ey = cy + 6 * d * Math.sin(Math.toRadians(450.0)).toFloat()
-        val pa = Path()
-        pa.moveTo(ex - 3.2f * d, ey - 2.2f * d); pa.lineTo(ex, ey); pa.lineTo(ex - 3.4f * d, ey + 2.4f * d)
-        c.drawPath(pa, op)
-        if (ang < 0) return
+        // tirador de la esquina inferior derecha (como en HyperOS 4): arrástralo para cambiar ancho y alto; un toque cambia la disposición
+        val rr = 16 * d
+        val kk = if (resizing) 1.25f else 1f
+        cyc.set(r.right - 32 * d, r.bottom - 32 * d, r.right + 16 * d, r.bottom + 16 * d)
+        val ga = RectF(r.right - 2 * rr * kk, r.bottom - 2 * rr * kk, r.right, r.bottom)
+        val hp = Paint(Paint.ANTI_ALIAS_FLAG)
+        hp.style = Paint.Style.STROKE
+        hp.strokeCap = Paint.Cap.ROUND
+        hp.strokeWidth = (if (resizing) 6f else 4.8f) * d
+        hp.color = 0x55000000
+        c.drawArc(ga, 0f, 90f, false, hp)
+        hp.strokeWidth = (if (resizing) 3.8f else 3.2f) * d
+        hp.color = 0xFFFFFFFF.toInt()
+        c.drawArc(ga, 0f, 90f, false, hp)
+        if (resizing && info.isNotEmpty()) {
+            val tp = Paint(Paint.ANTI_ALIAS_FLAG)
+            tp.textSize = 12 * d
+            tp.color = 0xFFFFFFFF.toInt()
+            tp.textAlign = Paint.Align.CENTER
+            val tw = tp.measureText(info)
+            val mx = (r.left + r.right) / 2f
+            val my = r.top - 18 * d
+            val pb = Paint(Paint.ANTI_ALIAS_FLAG)
+            pb.color = 0xAA000000.toInt()
+            c.drawRoundRect(RectF(mx - tw / 2f - 10 * d, my - 12 * d, mx + tw / 2f + 10 * d, my + 10 * d), 11 * d, 11 * d, pb)
+            c.drawText(info, mx, my + 4 * d, tp)
+        }
     }
 
     override fun onAttachedToWindow() {

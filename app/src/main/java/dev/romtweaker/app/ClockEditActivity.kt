@@ -137,6 +137,7 @@ class ClockEditActivity : Activity() {
             override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, rad) }
         }
         stage.clipToOutline = true
+        stage.clipChildren = false
         root.addView(stage, FrameLayout.LayoutParams(-1, -1))
 
         wallIv = ImageView(this)
@@ -187,7 +188,7 @@ class ClockEditActivity : Activity() {
         title.typeface = Typeface.DEFAULT_BOLD
         titleCol.addView(title)
         hintTv = TextView(this)
-        hintTv.text = "Pellizca con dos dedos para escalar y mover la imagen"
+        hintTv.text = "Pellizca con dos dedos para escalar y mover la imagen\nArrastra la esquina del reloj para cambiar su ancho y alto"
         hintTv.setTextColor(0xCCFFFFFF.toInt())
         hintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
         hintTv.gravity = Gravity.CENTER
@@ -433,6 +434,147 @@ class ClockEditActivity : Activity() {
         root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
+    // ---------- Tirador de la esquina: ancho y alto libres (como HyperOS 4) ----------
+
+    private var rsz = false
+    private var rszX = 0f
+    private var rszY = 0f
+    private var fxs = 100f
+    private var fys = 100f
+    private val autoL = arrayOf("inline", "stack", "col")
+
+    /** Si el marco se vuelve muy alto o muy ancho, cambia la disposición (línea / apilado / vertical) a la que menos deforma. */
+    private fun autoLayout(wF: Float, hF: Float): Boolean {
+        if (cfg.ic > 0 || cfg.layout !in autoL || hF < 1f) return false
+        val asp = wF / hF
+        fun dist(l: String): Float {
+            val n = clock.digits.natInnerFor(l)
+            return abs(kotlin.math.ln(asp / (n[0] / n[1])))
+        }
+        val d0 = dist(cfg.layout)
+        if (d0 < 0.62f) return false
+        var best = cfg.layout
+        var bd = d0 - 0.30f
+        for (l in autoL) {
+            if (l == cfg.layout) continue
+            val dd = dist(l)
+            if (dd < bd) { best = l; bd = dd }
+        }
+        if (best == cfg.layout) return false
+        cfg.layout = best
+        return true
+    }
+
+    /** Coloca el reloj en su posición al instante (sin el muelle), para que el borde izquierdo no se mueva mientras se estira. */
+    private fun posNow() {
+        val d = resources.displayMetrics.density
+        sx.t = cfg.cx / 100f * sw
+        sx.x = sx.t
+        sx.v = 0f
+        sy.t = (cfg.top - baseTop) * d
+        sy.x = sy.t
+        sy.v = 0f
+        clock.translationX = sx.x
+        clock.translationY = sy.x
+    }
+
+    private fun resizeBy(rx: Float, ry: Float) {
+        val s0 = clock.scaleX
+        val k = stage.scaleX * s0
+        if (k <= 0.05f) return
+        val dx = (rx - rszX) / k
+        val dy = (ry - rszY) / k
+        rszX = rx
+        rszY = ry
+        val d = resources.displayMetrics.density
+        if (!rsz) {
+            rsz = true
+            fxs = cfg.xs.toFloat()
+            fys = cfg.ys.toFloat()
+            rawCx = cfg.cx
+            clock.resizing = true
+            clock.hot = true
+            hintTv.animate().alpha(0.25f).setDuration(150).start()
+            root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        val fr = clock.frame()
+        val wNow = fr.width()
+        val hNow = fr.height()
+        if (wNow < 8f || hNow < 8f) return
+        val s = maxOf(0.2f, s0)
+        val midX = sw / 2f + sx.t + ((fr.left + fr.right) / 2f - clock.width / 2f) * s
+        val leftS = midX - wNow * s / 2f
+        val topS = clock.top + sy.t + clock.height / 2f + (fr.top - clock.height / 2f) * s
+        val wMax = (sw - dp(6f) - leftS) / s
+        val hMax = (sh - dp(6f) - topS) / s
+        val ex = if (dx > 0f) minOf(dx, maxOf(0f, wMax - wNow)) else dx
+        val ey = if (dy > 0f) minOf(dy, maxOf(0f, hMax - hNow)) else dy
+        val ic = cfg.ic > 0
+        val cu = !ic && cfg.layout == "custom" && cfg.cs.isNotEmpty()
+        val an = !ic && !cu && cfg.layout == "analog"
+        var dW = 0f
+        var dH = 0f
+        if (!cu && !an) {
+            val m = if (ic) 12f * d else 0f
+            val ppx = maxOf(0.2f, (wNow - m) / maxOf(1, cfg.xs))
+            val ppy = maxOf(0.2f, (hNow - m) / maxOf(1, cfg.ys))
+            fxs = (fxs + ex / ppx).coerceIn(30f, 320f)
+            fys = (fys + ey / ppy).coerceIn(30f, 320f)
+            val nx = Math.round(fxs)
+            val ny = Math.round(fys)
+            dW = (nx - cfg.xs) * ppx
+            dH = (ny - cfg.ys) * ppy
+            cfg.xs = nx
+            cfg.ys = ny
+            if (autoLayout(wNow + dW, hNow + dH)) {
+                val n = clock.digits.natInnerFor(cfg.layout)
+                fxs = (100f * (wNow + dW) / n[0]).coerceIn(30f, 320f)
+                fys = (100f * (hNow + dH) / n[1]).coerceIn(30f, 320f)
+                cfg.xs = Math.round(fxs)
+                cfg.ys = Math.round(fys)
+                root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        } else {
+            val r = ((wNow + ex) / wNow + (hNow + ey) / hNow) / 2f
+            val old = cfg.sc
+            cfg.sc = (old * r).coerceIn(40f, 300f)
+            dW = wNow * (cfg.sc / old - 1f)
+            dH = hNow * (cfg.sc / old - 1f)
+        }
+        if (dW != 0f) {
+            rawCx = (rawCx + dW * s / 2f / sw * 100f).coerceIn(-60f, 60f)
+            cfg.cx = rawCx
+            snapped = false
+        }
+        posNow()
+        clock.info = "" + Math.round((wNow + dW) / d) + " × " + Math.round((hNow + dH) / d)
+        clock.applyConfig(cfg)
+        clock.invalidate()
+    }
+
+    private fun endResize() {
+        rsz = false
+        clock.resizing = false
+        clock.hot = false
+        clock.info = ""
+        clock.invalidate()
+        hintTv.animate().alpha(0.55f).setDuration(300).start()
+        clock.applyConfig(cfg)
+        updatePos()
+    }
+
+    /** Mantener pulsado el tirador sin moverlo: vuelve a las proporciones originales. */
+    private fun resetSize() {
+        val ic = cfg.ic > 0
+        val cu = !ic && cfg.layout == "custom" && cfg.cs.isNotEmpty()
+        val an = !ic && !cu && cfg.layout == "analog"
+        if (cu || an) cfg.sc = 100f else { cfg.xs = 100; cfg.ys = 100 }
+        snap()
+        clock.applyConfig(cfg)
+        root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        Toast.makeText(this, "Tamaño restablecido", Toast.LENGTH_SHORT).show()
+    }
+
     private fun hitClock(rx: Float, ry: Float): Boolean {
         val loc = IntArray(2)
         clock.getLocationOnScreen(loc)
@@ -474,27 +616,33 @@ class ClockEditActivity : Activity() {
                 moved = false
                 lastN = 0
                 rawCx = cfg.cx
-                inClock = hitClock(e.rawX, e.rawY)
+                rszX = e.rawX
+                rszY = e.rawY
+                val loc = IntArray(2)
+                clock.getLocationOnScreen(loc)
+                val k = stage.scaleX * clock.scaleX
+                val lx0 = (e.rawX - loc[0]) / k
+                val ly0 = (e.rawY - loc[1]) / k
+                val onHandle = k > 0.01f && clock.cycleHit(lx0, ly0)
+                inClock = onHandle || hitClock(e.rawX, e.rawY)
                 tapKind = 0
                 if (inClock) {
-                    val loc = IntArray(2)
-                    clock.getLocationOnScreen(loc)
-                    val k = stage.scaleX * clock.scaleX
-                    val lx0 = (e.rawX - loc[0]) / k
-                    val ly0 = (e.rawY - loc[1]) / k
-                    tapKind = if (clock.cycleHit(lx0, ly0)) 1 else if (clock.sigHit(lx0, ly0)) 2 else if (clock.dateHit(lx0, ly0)) 3 else 0
+                    tapKind = if (onHandle) 1 else if (clock.sigHit(lx0, ly0)) 2 else if (clock.dateHit(lx0, ly0)) 3 else 0
                     if (tapKind == 0) grab(true)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val up = e.actionMasked == MotionEvent.ACTION_UP
                 val tapIn = up && !moved && inClock && e.eventTime - downT < 320
+                val hold = up && !moved && inClock && tapKind == 1 && e.eventTime - downT >= 450
                 if (up && moved && !wallMode) snap()
                 val tapOut = up && !moved && !inClock && open
+                if (rsz) endResize()
                 grab(false)
                 lastN = 0
                 if (!tapIn) clock.digits.applyFx()
-                if (tapIn) { when (tapKind) { 1 -> cycleLayout(); 2 -> sigDialog(); 3 -> dateCycle(); else -> openPanel(0) } } else if (tapOut) closePanel()
+                if (hold) resetSize()
+                else if (tapIn) { when (tapKind) { 1 -> cycleLayout(); 2 -> sigDialog(); 3 -> dateCycle(); else -> openPanel(0) } } else if (tapOut) closePanel()
             }
             MotionEvent.ACTION_POINTER_UP -> { lastN = -1 }
             else -> {
@@ -509,6 +657,10 @@ class ClockEditActivity : Activity() {
                         lx = cx
                         ly = cy
                         applyWallMatrix()
+                    } else if (tapKind == 1 && n == 1 && moved) {
+                        resizeBy(e.rawX, e.rawY)
+                        lx = cx
+                        ly = cy
                     } else if (n >= 2 || moved) {
                         if (!grabbed) grab(true)
                         tapKind = 0
@@ -915,7 +1067,8 @@ class ClockEditActivity : Activity() {
         body.addView(slider("Brillo suave (glow)", 0, 100, cfg.glow) { cfg.glow = it })
         body.addView(slider("Sombra", 0, 100, cfg.shadow) { cfg.shadow = it })
         body.addView(lab("Ajustes finos"))
-        body.addView(slider("Estiramiento", 60, 160, cfg.xs) { cfg.xs = it })
+        body.addView(slider("Ancho del reloj", 30, 320, cfg.xs) { cfg.xs = it })
+        body.addView(slider("Alto del reloj", 30, 320, cfg.ys) { cfg.ys = it })
         body.addView(slider("Separación de líneas", 0, 40, cfg.gap) { cfg.gap = it })
         body.addView(slider("Grosor", 100, 900, cfg.wght) { cfg.wght = it })
         body.addView(slider("Ancho", 50, 150, cfg.wdth) { cfg.wdth = it })
