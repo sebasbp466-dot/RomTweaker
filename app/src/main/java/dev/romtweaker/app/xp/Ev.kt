@@ -186,10 +186,19 @@ object ModLog {
 object SafeMode {
     private const val WINDOW = 60_000L
     private const val LIMIT = 4
-    private const val PAUSE = 600_000L
+    private const val PAUSE = 180_000L
+    @Volatile private var done = false
+    @Volatile private var result = false
 
-    /** true = el módulo no debe enganchar nada en este arranque. */
-    fun tripped(): Boolean {
+    /** true = el módulo no debe enganchar nada en este arranque. Se decide UNA sola vez por proceso (SystemUI entrega el paquete varias veces). */
+    @Synchronized fun tripped(): Boolean {
+        if (done) return result
+        done = true
+        result = check()
+        return result
+    }
+
+    private fun check(): Boolean {
         try {
             val dir = File(Ev.DIR)
             if (!dir.isDirectory) return false
@@ -201,18 +210,20 @@ object SafeMode {
             for (l in lines) {
                 val v = l.drop(1).trim().toLongOrNull() ?: continue
                 if (l.startsWith("U")) {
-                    if (v > now && v - now <= PAUSE + 60_000L) until = maxOf(until, v)
+                    if (v > now && v - now <= 660_000L) until = maxOf(until, v)
                 } else if (l.startsWith("B")) starts.add(v)
             }
             if (until > now) {
-                ModLog.add('W', "seguro", "modo seguro activo: quedan " + ((until - now) / 1000L) + " s")
+                ModLog.add('W', "seguro", "modo seguro activo: quedan " + ((until - now) / 1000L) + " s; después reinicio SystemUI una vez para reactivar el módulo")
+                resumeLater(until - now)
                 return true
             }
             val recent = starts.count { now - it in 0..WINDOW }
             val keep = starts.takeLast(8)
             if (recent >= LIMIT) {
                 f.writeText(keep.joinToString("") { "B" + it + "\n" } + "U" + (now + PAUSE) + "\n")
-                ModLog.add('E', "seguro", "SystemUI arrancó " + (recent + 1) + " veces en 60 s: el módulo se pausa 10 min")
+                ModLog.add('E', "seguro", "SystemUI arrancó " + (recent + 1) + " veces en 60 s: el módulo se pausa " + (PAUSE / 60000L) + " min")
+                resumeLater(PAUSE)
                 return true
             }
             f.writeText((keep + now).joinToString("") { "B" + it + "\n" })
@@ -220,6 +231,23 @@ object SafeMode {
             ModLog.add('W', "seguro", "no pude leer/escribir rt_boot.txt: " + e)
         }
         return false
+    }
+
+    /** Al terminar la pausa reinicia SystemUI una vez para que el módulo vuelva a engancharse solo. */
+    private fun resumeLater(ms: Long) {
+        try {
+            val t = Thread {
+                try { Thread.sleep(ms + 2000L) } catch (e: InterruptedException) { return@Thread }
+                ModLog.add('I', "seguro", "fin de la pausa: reinicio SystemUI para reactivar el módulo")
+                try { Thread.sleep(400L) } catch (e: InterruptedException) { }
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }
+            t.isDaemon = true
+            t.name = "rt-resume"
+            t.start()
+        } catch (e: Throwable) {
+            ModLog.add('W', "seguro", "no pude programar la reactivación: " + e)
+        }
     }
 }
 

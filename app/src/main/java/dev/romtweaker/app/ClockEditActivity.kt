@@ -1574,7 +1574,7 @@ object StudioPush {
         return ok
     }
 
-    fun pushLp(p: android.content.SharedPreferences): Boolean = bridge("putBool", "lp_on", p.getBoolean("lp_on", false))
+    fun pushLp(p: android.content.SharedPreferences): Boolean = bridge("putBool", "lp_on", p.getBoolean("lp_on", true))
 }
 
 /** Tarjeta en la pestaña Bloqueo para abrir el editor. */
@@ -1592,7 +1592,7 @@ object StudioCard {
             else if (v) say("Aplicado. Bloquea la pantalla para verlo")
             else { say("Restaurando el reloj original (reiniciando SystemUI)…"); Thread { Sx.su("killall com.android.systemui") }.start() }
         })
-        c.addView(m.switchRow("Abrir con pulsación larga en el bloqueo", "Mantén pulsado un espacio vacío de la pantalla de bloqueo", p.getBoolean("lp_on", false)) { v ->
+        c.addView(m.switchRow("Abrir con pulsación larga en el bloqueo", "Mantén pulsado un espacio vacío de la pantalla de bloqueo", p.getBoolean("lp_on", true)) { v ->
             p.edit().putBoolean("lp_on", v).apply()
             val ok = StudioPush.pushLp(p)
             say(if (!ok) "El módulo no está activo en LSPosed" else "Guardado. Reinicia SystemUI para aplicar")

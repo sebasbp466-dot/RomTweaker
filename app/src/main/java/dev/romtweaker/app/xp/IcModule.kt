@@ -54,6 +54,15 @@ object IcModule {
     }
 
     private var lastLp = 0L
+    private var lpNoteAt = 0L
+
+    /** Apunta (como mucho cada 3 s) por qué una pulsación se acepta o se ignora: sirve para diagnosticar ROMs. */
+    private fun lpNote(x: XposedModule, msg: String) {
+        val t = android.os.SystemClock.uptimeMillis()
+        if (t - lpNoteAt < 3000L) return
+        lpNoteAt = t
+        Ev.info(x, TAG, "lp: " + msg)
+    }
 
     /** Abre la galería de estilos sobre la pantalla de bloqueo (sin abrir la app). */
     fun launchGallery(x: XposedModule): Boolean {
@@ -101,7 +110,7 @@ object IcModule {
                 try {
                     val v = chain.thisObject as? ViewGroup
                     if (v != null && v.parent != null && v.parent.javaClass.name == "android.view.ViewRootImpl" &&
-                        prefs?.getBoolean("lp_on", false) == true) {
+                        prefs?.getBoolean("lp_on", true) == true) {
                         val ev = chain.getArg(0) as android.view.MotionEvent
                         lpTouch(x, v, ev)
                     }
@@ -129,9 +138,9 @@ object IcModule {
             if (kg == null || !kg.isKeyguardLocked) return
             if (!lpSeen) { lpSeen = true; Ev.info(x, TAG, "lp: bloqueo detectado, esperando pulsación larga" + (if (lpHooked) " (la detecta el sistema)" else "")) }
             kgRef = WeakReference(v.findViewById<View>(id))
-            if (overNotification(v, ev)) return
+            if (overNotification(v, ev)) { lpNote(x, "toque sobre una notificación: no cuenta"); return }
             val h = v.height.toFloat()
-            if (ev.y < h * 0.10f || ev.y > h * 0.82f) return
+            if (ev.y < h * 0.10f || ev.y > h * 0.82f) { lpNote(x, "toque fuera de la zona útil (y=" + ev.y.toInt() + " de " + v.height + ")"); return }
             lpX = ev.x; lpY = ev.y
             lpKg = v.findViewById<View>(id)
             prewarm(v.context)
@@ -142,6 +151,7 @@ object IcModule {
             }
             lpRun = r
             v.postDelayed(r, 560)
+            lpNote(x, "pulsación armada (560 ms)")
         } else if (lpRun != null) {
             val slop = android.view.ViewConfiguration.get(v.context).scaledTouchSlop * 1.5f
             val cancel = when (act) {
@@ -164,7 +174,7 @@ object IcModule {
                 for (m in k.declaredMethods) {
                     if (m.name != "onLongPress") continue
                     x.hook(m).intercept { chain ->
-                        if (prefs?.getBoolean("lp_on", false) == true && launchGallery(x)) null else chain.proceed()
+                        if (prefs?.getBoolean("lp_on", true) == true && launchGallery(x)) null else chain.proceed()
                     }
                     n++
                 }

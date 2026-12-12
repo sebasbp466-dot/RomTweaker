@@ -627,6 +627,12 @@ class LockGalleryActivity : Activity() {
         wallBg.setImageBitmap(Hx.bgBitmap(this))
         wallBgV = wallBg
         root.addView(wallBg, FrameLayout.LayoutParams(-1, -1))
+        val wallBlur = ImageView(this)
+        wallBlur.scaleType = ImageView.ScaleType.CENTER_CROP
+        wallBlur.setImageBitmap(RtUi.softBlur(Hx.bgBitmap(this)))
+        wallBlur.alpha = 0f
+        blurV = wallBlur
+        root.addView(wallBlur, FrameLayout.LayoutParams(-1, -1))
         val darkBg = View(this)
         darkBg.setBackgroundColor(0xFF0A0B0F.toInt())
         darkBg.alpha = 0f
@@ -635,6 +641,7 @@ class LockGalleryActivity : Activity() {
         // resplandor ambiental con los colores de tu fondo, que "respira"
         glowV = View(this)
         val ac = avgColor(Hx.bgBitmap(this))
+        glowColor = ac
         val gd = android.graphics.drawable.GradientDrawable()
         gd.gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
         gd.gradientRadius = sw * 0.95f
@@ -642,6 +649,7 @@ class LockGalleryActivity : Activity() {
         gd.colors = intArrayOf((ac and 0xFFFFFF) or 0x77000000, (ac and 0xFFFFFF) or 0x22000000, 0x00000000)
         glowV.background = gd
         glowV.alpha = 0f
+        root.addView(glowV, FrameLayout.LayoutParams(-1, -1))
         stage = FrameLayout(this)
         root.addView(stage, FrameLayout.LayoutParams(-1, -1))
 
@@ -661,7 +669,8 @@ class LockGalleryActivity : Activity() {
             val t = TextView(this)
             t.text = c
             t.setTextColor(Color.WHITE)
-            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 27f)
+            t.letterSpacing = -0.01f
             t.typeface = Typeface.DEFAULT_BOLD
             t.gravity = Gravity.CENTER
             val tlp = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
@@ -674,7 +683,7 @@ class LockGalleryActivity : Activity() {
 
         nameTv = TextView(this)
         nameTv.setTextColor(0xE6FFFFFF.toInt())
-        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         nameTv.letterSpacing = 0.04f
         nameTv.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         nameTv.gravity = Gravity.CENTER
@@ -716,6 +725,21 @@ class LockGalleryActivity : Activity() {
         val tl = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
         tl.setMargins(Hx.dp(this, 16f), Hx.dp(this, 30f), Hx.dp(this, 16f), 0)
         root.addView(topBar, tl)
+        dotsV = android.widget.LinearLayout(this)
+        dotsV.orientation = android.widget.LinearLayout.VERTICAL
+        for (k in pages.indices) {
+            val dv = View(this)
+            val dg = GradientDrawable()
+            dg.shape = GradientDrawable.OVAL
+            dg.setColor(Color.WHITE)
+            dv.background = dg
+            val dl = android.widget.LinearLayout.LayoutParams(Hx.dp(this, 5f), Hx.dp(this, 5f))
+            dl.topMargin = Hx.dp(this, 7f)
+            dotsV.addView(dv, dl)
+        }
+        val dlp = FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL)
+        dlp.rightMargin = Hx.dp(this, 7f)
+        root.addView(dotsV, dlp)
 
         stage.setOnTouchListener { _, e -> touch(e); true }
         setContentView(root)
@@ -724,6 +748,24 @@ class LockGalleryActivity : Activity() {
     }
 
     private lateinit var darkBgV: View
+    private lateinit var blurV: View
+    private lateinit var dotsV: android.widget.LinearLayout
+    private var glowColor = 0xFF4D7CFF.toInt()
+    private var breath: ValueAnimator? = null
+
+    private fun breathe() {
+        try {
+            breath?.cancel()
+            val a = ValueAnimator.ofFloat(0f, 1f)
+            a.duration = 4200
+            a.repeatCount = ValueAnimator.INFINITE
+            a.repeatMode = ValueAnimator.REVERSE
+            a.interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            a.addUpdateListener { val k = it.animatedValue as Float; glowV.alpha = 0.78f + 0.22f * k; glowV.scaleX = 1f + 0.08f * k; glowV.scaleY = 1f + 0.08f * k }
+            a.start()
+            breath = a
+        } catch (e: Throwable) { RtLog.swallow(e) }
+    }
     private var introA = 1f
     private var introOn = false
     private var introAnim: ValueAnimator? = null
@@ -769,7 +811,9 @@ class LockGalleryActivity : Activity() {
         try {
             val ease = android.view.animation.PathInterpolator(0.16f, 1f, 0.3f, 1f)
             stage.animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(380).setInterpolator(ease).start()
-            darkBgV.animate().alpha(0.96f).setDuration(300).setInterpolator(DecelerateInterpolator(1.4f)).start()
+            darkBgV.animate().alpha(0.62f).setDuration(300).setInterpolator(DecelerateInterpolator(1.4f)).start()
+            blurV.animate().alpha(1f).setDuration(420).setInterpolator(DecelerateInterpolator(1.4f)).start()
+            glowV.animate().alpha(1f).setStartDelay(160).setDuration(700).start()
             topBar.animate().alpha(1f).translationY(0f).setStartDelay(120).setDuration(260).setInterpolator(DecelerateInterpolator(1.6f)).start()
             nameTv.animate().translationY(0f).setStartDelay(120).setDuration(380).setInterpolator(DecelerateInterpolator(2f)).start()
             val a = ValueAnimator.ofFloat(0f, 1f)
@@ -778,7 +822,7 @@ class LockGalleryActivity : Activity() {
             a.interpolator = DecelerateInterpolator(1.5f)
             a.addUpdateListener { introA = it.animatedValue as Float; layoutAll() }
             a.addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(an: android.animation.Animator) { introA = 1f; introOn = false; layoutAll() }
+                override fun onAnimationEnd(an: android.animation.Animator) { introA = 1f; introOn = false; layoutAll(); breathe() }
             })
             introAnim = a
             a.start()
@@ -792,12 +836,16 @@ class LockGalleryActivity : Activity() {
         introAnim?.cancel()
         stage.animate().cancel()
         darkBgV.animate().cancel()
+        blurV.animate().cancel()
+        glowV.animate().cancel()
         topBar.animate().cancel()
         nameTv.animate().cancel()
         stage.scaleX = 1f
         stage.scaleY = 1f
         stage.translationY = 0f
-        darkBgV.alpha = 0.96f
+        darkBgV.alpha = 0.62f
+        blurV.alpha = 1f
+        glowV.alpha = 1f
         topBar.alpha = 1f
         topBar.translationY = 0f
         nameTv.translationY = 0f
@@ -813,6 +861,9 @@ class LockGalleryActivity : Activity() {
         val ease = android.view.animation.PathInterpolator(0.3f, 0f, 0.1f, 1f)
         stage.animate().scaleX(k0).scaleY(k0).translationY(sh / 2f - cy).rotationX(0f).rotationY(0f).setDuration(300).setInterpolator(ease).start()
         darkBgV.animate().alpha(0f).setStartDelay(60).setDuration(240).start()
+        blurV.animate().alpha(0f).setDuration(240).start()
+        glowV.animate().alpha(0f).setDuration(200).start()
+        try { breath?.cancel() } catch (e: Throwable) { RtLog.swallow(e) }
         topBar.animate().alpha(0f).setDuration(140).start()
         val a = ValueAnimator.ofFloat(1f, 0f)
         a.duration = 200
@@ -946,7 +997,11 @@ class LockGalleryActivity : Activity() {
                 dj -= n * Math.floor(((dj + n / 2f) / n).toDouble()).toFloat()
                 val a2 = abs(dj)
                 if (a2 > (if (ad < 0.6f) 2.3f else 1.2f)) { c.visibility = View.INVISIBLE; continue }
-                if (c.childCount == 0) fillCard(pg, j, c)
+                if (c.childCount == 0) {
+                    fillCard(pg, j, c)
+                    c.elevation = Hx.dp(this, 5f).toFloat()
+                    if (android.os.Build.VERSION.SDK_INT >= 28) { c.outlineAmbientShadowColor = glowColor; c.outlineSpotShadowColor = glowColor }
+                }
                 c.visibility = View.VISIBLE
                 val sg = if (dj < 0) -1f else 1f
                 c.translationX = (if (a2 <= 1f) dj * hstep else sg * (hstep + (a2 - 1f) * pw * 0.32f)) + (if (a2 > 0.5f) sg * (1f - introA) * pw * 0.28f else 0f)
@@ -955,7 +1010,7 @@ class LockGalleryActivity : Activity() {
                 c.scaleY = sc
                 c.alpha = if (a2 < 0.5f) 1f else introA
                 c.rotationY = 0f
-                c.translationZ = 10f * (1f - min(1f, a2))
+                c.translationZ = Hx.dp(this, 20f) * (1f - min(1f, a2))
             }
         }
         val pg = pages[cur()]
@@ -965,10 +1020,24 @@ class LockGalleryActivity : Activity() {
         custBtn.alpha = a * introA
         nameTv.alpha = a * introA
         liveDim?.alpha = introA
+        for (k in 0 until dotsV.childCount) {
+            val dd = 1f - min(1f, abs(k - vpos))
+            val dv = dotsV.getChildAt(k)
+            dv.alpha = (0.28f + 0.72f * dd) * introA
+            dv.scaleX = 1f + 0.4f * dd
+            dv.scaleY = 1f + 1.6f * dd
+        }
         val i = idx(pg)
-        pg.items.getOrNull(i)?.let { nameTv.text = it.name }
         val key = cur() * 1000 + i
         if (key != lastIdx) {
+            pg.items.getOrNull(i)?.let {
+                val sb = android.text.SpannableStringBuilder(it.name)
+                val s0 = sb.length
+                sb.append("\n").append(pg.cat + "  ·  " + (i + 1) + "/" + pg.items.size)
+                sb.setSpan(android.text.style.RelativeSizeSpan(0.72f), s0, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(android.text.style.ForegroundColorSpan(0x99FFFFFF.toInt()), s0, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                nameTv.text = sb
+            }
             if (lastIdx != -1) {
                 root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             }
@@ -1144,6 +1213,11 @@ class LockGalleryActivity : Activity() {
         val pushed = StudioPush.push(p)
         Toast.makeText(this, if (pushed) "Aplicado: ${pr.name}" else "Guardado, pero el módulo LSPosed no está activo", Toast.LENGTH_LONG).show()
         outro { finish(); overridePendingTransition(0, 0) }
+    }
+
+    override fun onDestroy() {
+        try { breath?.cancel() } catch (e: Throwable) { RtLog.swallow(e) }
+        super.onDestroy()
     }
 
     override fun onBackPressed() { leave() }

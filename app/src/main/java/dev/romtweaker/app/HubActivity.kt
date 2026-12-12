@@ -23,6 +23,7 @@ class HubActivity : Activity() {
     private lateinit var m: M3
     private lateinit var scroll: ScrollView
     private lateinit var nav: LinearLayout
+    private lateinit var aurora: AuroraView
     private lateinit var snack: TextView
     private var tab = 0
     private var items: List<IcoItem> = emptyList()
@@ -61,12 +62,16 @@ class HubActivity : Activity() {
         col.orientation = LinearLayout.VERTICAL
         scroll = ScrollView(this)
         scroll.clipToPadding = false
+        scroll.setPadding(0, 0, 0, m.dp(104))
         col.addView(scroll, LinearLayout.LayoutParams(m.MP, 0, 1f))
         nav = LinearLayout(this)
         nav.orientation = LinearLayout.HORIZONTAL
-        nav.background = m.shape(m.a(m.surfaceCont, if (m.glass) 0.6f else 0.95f), 0)
-        col.addView(nav, LinearLayout.LayoutParams(m.MP, m.WC))
+        nav.background = m.dockBg()
+        nav.setPadding(m.dp(6), m.dp(2), m.dp(6), m.dp(2))
         root.addView(col, FrameLayout.LayoutParams(m.MP, m.MP))
+        val dockLp = FrameLayout.LayoutParams(m.MP, m.WC, Gravity.BOTTOM)
+        dockLp.setMargins(m.dp(14), 0, m.dp(14), m.dp(12))
+        root.addView(nav, dockLp)
 
         snack = m.tv("", 14f, m.onPrimary, true)
         snack.setPadding(m.dp(18), m.dp(12), m.dp(18), m.dp(12))
@@ -76,7 +81,11 @@ class HubActivity : Activity() {
         sl.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         sl.setMargins(m.dp(16), 0, m.dp(16), m.dp(100))
         root.addView(snack, sl)
-        setContentView(root)
+        val outer = FrameLayout(this)
+        aurora = AuroraView(this, m.dark, m.accent, m.accent2)
+        outer.addView(aurora, FrameLayout.LayoutParams(m.MP, m.MP))
+        outer.addView(root, FrameLayout.LayoutParams(m.MP, m.MP))
+        setContentView(outer)
 
         root.setOnApplyWindowInsetsListener { v, ins ->
             if (Build.VERSION.SDK_INT >= 30) {
@@ -107,6 +116,7 @@ class HubActivity : Activity() {
     override fun onPause() {
         super.onPause()
         RtLog.watch(false)
+        if (::aurora.isInitialized) aurora.pause()
     }
 
     private fun askCrash() {
@@ -125,6 +135,7 @@ class HubActivity : Activity() {
     override fun onResume() {
         super.onResume()
         RtLog.watch(true)
+        if (::aurora.isInitialized) aurora.resume()
         applyBlur()
         if (tab == 3 && ::scroll.isInitialized) refresh()
     }
@@ -150,14 +161,14 @@ class HubActivity : Activity() {
     private fun renderNav() {
         nav.removeAllViews()
         val names = listOf("Inicio", "Iconify", "Xposed", "Bloqueo", "Más")
-        val icons = listOf("⌂", "✦", "⚡", "◐", "☰")
+        val icons = listOf("home", "style", "bolt", "lock", "more")
         for (i in names.indices) {
             val it2 = m.navItem(icons[i], names[i], i == tab) { show(i) }
             nav.addView(it2, LinearLayout.LayoutParams(0, m.WC, 1f))
         }
     }
 
-    private fun show(t: Int) {
+    private fun show(t: Int, anim: Boolean = true) {
         tab = t
         RtLog.d("ui", "pestaña " + t)
         scroll.removeAllViews()
@@ -171,11 +182,12 @@ class HubActivity : Activity() {
         scroll.addView(v)
         scroll.scrollTo(0, 0)
         renderNav()
+        if (anim) (v as? android.view.ViewGroup)?.let { RtUi.enter(it) }
     }
 
     private fun refresh() {
         val y = scroll.scrollY
-        show(tab)
+        show(tab, false)
         scroll.post { scroll.scrollTo(0, y) }
     }
 
@@ -183,7 +195,9 @@ class HubActivity : Activity() {
         val p = LinearLayout(this)
         p.orientation = LinearLayout.VERTICAL
         p.setPadding(m.dp(16), m.dp(36), m.dp(16), m.dp(24))
-        p.addView(m.tv(title, 34f, m.onSurface), m.lp(m.MP, m.WC, 8, 0, 8, 2))
+        val ht = m.tv(title, 34f, m.onSurface, true)
+        RtUi.gradText(ht, m.onSurface, m.accent)
+        p.addView(ht, m.lp(m.MP, m.WC, 8, 0, 8, 2))
         p.addView(m.tv(sub, 14f, m.onSurfaceVar), m.lp(m.MP, m.WC, 8, 0, 8, 18))
         return p
     }

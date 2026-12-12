@@ -16,6 +16,8 @@ class ModuleMain : XposedModule() {
 
     private fun warn(tag: String, msg: String) = Ev.warn(this, tag, msg)
     private fun info(tag: String, msg: String) = Ev.info(this, tag, msg)
+    private var installed = false
+    private var passes = 0
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         Ev.mod = this
@@ -27,9 +29,14 @@ class ModuleMain : XposedModule() {
         if (param.packageName != "com.android.systemui") return
         if (!param.isFirstPackage) return
         Ev.mod = this
+        if (installed) return
+        passes++
+        val sees = try { Class.forName("com.android.systemui.SystemUIApplication", false, param.classLoader); true } catch (e: Throwable) { false }
+        if (!sees && passes < 4) { info(TAG, "cargador sin clases de SystemUI (entrega " + passes + "): espero al siguiente"); return }
+        installed = true
         if (SafeMode.tripped()) {
-            info(TAG, "modo seguro: SystemUI se reinició varias veces seguidas; el módulo no engancha nada durante 10 minutos")
-            Ev.later("safe", "SystemUI se reinició 4 o más veces en 60 s; el módulo se pausó 10 min", 6000L)
+            info(TAG, "modo seguro: SystemUI se reinició varias veces seguidas; el módulo se pausa unos minutos y luego se reactiva solo")
+            Ev.later("safe", "SystemUI se reinició 4 o más veces en 60 s; el módulo se pausa 3 min y luego se reactiva solo", 6000L)
             return
         }
         val prefs: SharedPreferences? = try { getRemotePreferences("rt") } catch (e: Throwable) { warn(TAG, "sin preferencias remotas: " + e); null }
