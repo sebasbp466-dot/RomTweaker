@@ -22,18 +22,35 @@ class ModuleMain : XposedModule() {
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         Ev.mod = this
         try { dev.romtweaker.app.RtLog.sink = { lv, tg, m -> ModLog.add(lv, tg, m) } } catch (e: Throwable) { Ev.swallow(e) }
+        mainProc = param.processName == "com.android.systemui"
         info(TAG, "módulo cargado en ${param.processName} (protocolo v" + dev.romtweaker.app.ModVer.MV + ", Android SDK " + android.os.Build.VERSION.SDK_INT + ")")
     }
 
+    private var mainProc = true
+    private val probes = arrayOf(
+        "com.android.systemui.SystemUIApplication",
+        "com.android.systemui.shared.clocks.view.FlexClockViewGroup",
+        "com.android.keyguard.KeyguardClockSwitch",
+        "com.android.systemui.statusbar.policy.Clock"
+    )
+
+    /** Vector entrega varios cargadores de clases por arranque (el bueno suele llegar como "no primero"): se instala en el primero que de verdad ve las clases de SystemUI. */
     override fun onPackageReady(param: PackageReadyParam) {
         if (param.packageName != "com.android.systemui") return
-        if (!param.isFirstPackage) return
+        if (!mainProc) return
         Ev.mod = this
-        if (installed) return
-        passes++
-        val sees = try { Class.forName("com.android.systemui.SystemUIApplication", false, param.classLoader); true } catch (e: Throwable) { false }
-        if (!sees && passes < 4) { info(TAG, "cargador sin clases de SystemUI (entrega " + passes + "): espero al siguiente"); return }
-        installed = true
+        val cl = param.classLoader
+        val go = synchronized(this) {
+            if (installed) false
+            else {
+                passes++
+                var sees = false
+                for (pc in probes) { if (try { Class.forName(pc, false, cl); true } catch (e: Throwable) { false }) { sees = true; break } }
+                info(TAG, "entrega " + passes + ": primero=" + param.isFirstPackage + " cargador=" + cl.javaClass.simpleName + "@" + Integer.toHexString(System.identityHashCode(cl)) + " ve SystemUI=" + (if (sees) "sí" else "no"))
+                if (sees || passes >= 12) { installed = true; true } else false
+            }
+        }
+        if (!go) return
         if (SafeMode.tripped()) {
             info(TAG, "modo seguro: SystemUI se reinició varias veces seguidas; el módulo se pausa unos minutos y luego se reactiva solo")
             Ev.later("safe", "SystemUI se reinició 4 o más veces en 60 s; el módulo se pausa 3 min y luego se reactiva solo", 6000L)
