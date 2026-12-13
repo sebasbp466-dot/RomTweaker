@@ -192,6 +192,18 @@ object StudioWall {
 
     @Synchronized fun reset() { bmp = null; tried = false; hi = null; triedHi = false; failAt = 0L; failAtHi = 0L }
 
+    @Volatile private var stamp = ""
+
+    /** Mira (con root, es barato) si el archivo del fondo cambió desde la última vez; si cambió, descarta lo cargado para releerlo solo. */
+    fun refreshIfChanged(ctx: Context): Boolean {
+        val s = try { Root.su("stat -c '%n %s %Y' /data/system/users/0/wallpaper_lock /data/system/users/0/wallpaper 2>/dev/null").second.trim() } catch (e: Throwable) { "" }
+        if (s.isEmpty()) return false
+        val changed = stamp.isNotEmpty() && s != stamp
+        stamp = s
+        if (changed) { reset(); RtLog.i("fondo", "el fondo de pantalla cambió: se vuelve a leer") }
+        return changed
+    }
+
     fun cached(): Bitmap? = bmp
     fun attempted(): Boolean = tried
 
@@ -210,7 +222,7 @@ object StudioWall {
     private fun wallNames(): List<String> {
         val l = arrayListOf("wallpaper_lock", "wallpaper", "wallpaper_lock_orig", "wallpaper_orig")
         try {
-            val t = String(suBytes(arrayOf("su", "-c"), "ls /data/system/users/0/"))
+            val t = Root.su("ls /data/system/users/0/").second
             for (n in t.split("\n")) { val x = n.trim(); if (x.startsWith("wallpaper") && !x.endsWith(".xml") && !l.contains(x)) l.add(x) }
         } catch (e: Throwable) { RtLog.swallow(e) }
         return l
@@ -218,23 +230,29 @@ object StudioWall {
 
     private fun rootLoad(max: Int): Bitmap? {
         for (name in wallNames()) {
-            for (su in listOf(arrayOf("su", "-c"), arrayOf("/data/adb/ksu/bin/su", "-c"), arrayOf("/system/xbin/su", "-c"))) {
-                try {
-                    val bytes = suBytes(su, "cat /data/system/users/0/$name")
-                    if (bytes.size < 2000) continue
-                    val o = BitmapFactory.Options()
-                    o.inJustDecodeBounds = true
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                    if (o.outWidth <= 0) continue
-                    var ss = 1
-                    while (maxOf(o.outWidth, o.outHeight) / ss > max) ss *= 2
-                    val o2 = BitmapFactory.Options()
-                    o2.inSampleSize = ss
-                    val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o2)
-                    if (b != null) { try { android.util.Log.i("RomTweaker", "wall: fondo leído con root ($name ${b.width}x${b.height})") } catch (e: Throwable) { RtLog.swallow(e) }; return b }
-                } catch (e: Throwable) { RtLog.swallow(e) }
-            }
+            try {
+                var bytes: ByteArray? = Rx.bytes("cat /data/system/users/0/$name")
+                if (bytes == null) {
+                    for (su in listOf(arrayOf("su", "-c"), arrayOf("/data/adb/ksu/bin/su", "-c"), arrayOf("/system/xbin/su", "-c"))) {
+                        bytes = try { suBytes(su, "cat /data/system/users/0/$name") } catch (e: Throwable) { null }
+                        if (bytes != null && bytes.size >= 2000) break
+                    }
+                }
+                val b0 = bytes ?: continue
+                if (b0.size < 2000) continue
+                val o = BitmapFactory.Options()
+                o.inJustDecodeBounds = true
+                BitmapFactory.decodeByteArray(b0, 0, b0.size, o)
+                if (o.outWidth <= 0) continue
+                var ss = 1
+                while (maxOf(o.outWidth, o.outHeight) / ss > max) ss *= 2
+                val o2 = BitmapFactory.Options()
+                o2.inSampleSize = ss
+                val b = BitmapFactory.decodeByteArray(b0, 0, b0.size, o2)
+                if (b != null) { RtLog.i("fondo", "fondo leído con root: " + name + " " + b.width + "x" + b.height); return b }
+            } catch (e: Throwable) { RtLog.swallow(e) }
         }
+        RtLog.w("fondo", "no pude leer el fondo con root")
         return null
     }
 

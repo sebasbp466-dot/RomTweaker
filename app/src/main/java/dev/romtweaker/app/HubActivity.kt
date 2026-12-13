@@ -138,6 +138,7 @@ class HubActivity : Activity() {
         if (::aurora.isInitialized) aurora.resume()
         applyBlur()
         if (tab == 3 && ::scroll.isInitialized) refresh()
+        Thread { try { if (StudioWall.refreshIfChanged(this)) runOnUiThread { if (tab == 2 || tab == 3) refresh() } } catch (e: Throwable) { RtLog.swallow(e) } }.start()
     }
 
     private fun applyBlur() {
@@ -160,7 +161,7 @@ class HubActivity : Activity() {
 
     private fun renderNav() {
         nav.removeAllViews()
-        val names = listOf("Inicio", "Iconify", "Xposed", "Bloqueo", "Más")
+        val names = listOf("Inicio", "Iconify", "Sistema", "Bloqueo", "Más")
         val icons = listOf("home", "style", "bolt", "lock", "more")
         for (i in names.indices) {
             val it2 = m.navItem(icons[i], names[i], i == tab) { show(i) }
@@ -332,7 +333,9 @@ class HubActivity : Activity() {
         try { android.text.format.DateFormat.format(pat, System.currentTimeMillis()).toString() } catch (e: Throwable) { "patrón inválido" }
 
     private fun pageXposed(): View {
-        val p = page("Xposed / LSPosed", "Hooks dentro de SystemUI, según lo que tenga tu ROM")
+        val p = page("Sistema", "Blur, pantalla siempre activa, tu fondo y el módulo de SystemUI")
+        SysPage.addCards(this, m, p, { msg -> say(msg) }, { refresh() })
+        p.addView(m.tv("Módulo Xposed (SystemUI)", 20f, m.onSurface, true), m.lp(m.MP, m.WC, 8, 10, 8, 8))
         val c = m.card()
         c.addView(m.tv("Estado", 18f, m.onSurface, true))
         c.addView(m.tv(Xp.status(), 14f, m.onSurfaceVar), m.lp(m.MP, m.WC, 0, 4, 0, 10))
