@@ -88,8 +88,8 @@ class ClockEditActivity : Activity() {
     private var customBg: Bitmap? = null
     private var fromGallery = false
     private var closing = false
-    private val INK = 0xFF14171B.toInt()
-    private val INKD = 0x99141719.toInt()
+    private val INK = 0xFFF4F6FA.toInt()
+    private val INKD = 0xA0F4F6FA.toInt()
     private var wallBase: Bitmap? = null
     private var wz = 1f
     private var wpx = 0f
@@ -252,7 +252,7 @@ class ClockEditActivity : Activity() {
         x.gravity = Gravity.CENTER
         val xg = GradientDrawable()
         xg.shape = GradientDrawable.OVAL
-        xg.setColor(0x14000000)
+        xg.setColor(0x1CFFFFFF)
         x.background = xg
         x.setOnClickListener { closePanel() }
         Hx.press(x)
@@ -261,13 +261,13 @@ class ClockEditActivity : Activity() {
         seg.orientation = LinearLayout.HORIZONTAL
         val sgd = GradientDrawable()
         sgd.cornerRadius = dp(40f).toFloat()
-        sgd.setColor(0x14000000)
+        sgd.setColor(0x1CFFFFFF)
         segFrame = FrameLayout(this)
         segFrame.background = sgd
         knob = View(this)
         val kg = GradientDrawable()
         kg.cornerRadius = dp(40f).toFloat()
-        kg.setColor(0xFFFFFFFF.toInt())
+        kg.setColor(0x38FFFFFF)
         knob.background = kg
         segFrame.addView(knob, FrameLayout.LayoutParams(0, 1).also { it.setMargins(dp(3f), dp(3f), 0, 0) })
         segFrame.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob ->
@@ -358,7 +358,7 @@ class ClockEditActivity : Activity() {
             sx.step(dt); sy.step(dt); sg.step(dt)
             clock.translationX = sx.x
             clock.translationY = sy.x
-            clock.rotation = (sx.v / 380f).coerceIn(-8f, 8f)
+            clock.rotation = (sx.v / 1100f).coerceIn(-2f, 2f)
             val sq = ((abs(sx.v) - abs(sy.v)) / 22000f).coerceIn(-0.07f, 0.07f)
             clock.scaleX = sg.x * (1f + sq)
             clock.scaleY = sg.x * (1f - sq)
@@ -478,7 +478,10 @@ class ClockEditActivity : Activity() {
     private val autoL = arrayOf("inline", "stack")
 
     /** Si el marco se vuelve muy alto o muy ancho, cambia la disposición (línea / apilado / vertical) a la que menos deforma. */
+    private var lastLayoutT = 0L
+
     private fun autoLayout(wF: Float, hF: Float): Boolean {
+        if (android.os.SystemClock.uptimeMillis() - lastLayoutT < 700L) return false
         if (cfg.ic > 0 || cfg.layout !in autoL || hF < 1f) return false
         val asp = wF / hF
         fun dist(l: String): Float {
@@ -486,9 +489,9 @@ class ClockEditActivity : Activity() {
             return abs(kotlin.math.ln(asp / (n[0] / n[1])))
         }
         val d0 = dist(cfg.layout)
-        if (d0 < 0.62f) return false
+        if (d0 < 0.75f) return false
         var best = cfg.layout
-        var bd = d0 - 0.30f
+        var bd = d0 - 0.45f
         for (l in autoL) {
             if (l == cfg.layout) continue
             val dd = dist(l)
@@ -496,6 +499,7 @@ class ClockEditActivity : Activity() {
         }
         if (best == cfg.layout) return false
         cfg.layout = best
+        lastLayoutT = android.os.SystemClock.uptimeMillis()
         return true
     }
 
@@ -516,6 +520,7 @@ class ClockEditActivity : Activity() {
         val s0 = clock.scaleX
         val k = stage.scaleX * s0
         if (k <= 0.05f) return
+        clock.uiScale = (1f / k).coerceIn(1f, 3.2f)
         val dx = (rx - rszX) / k
         val dy = (ry - rszY) / k
         rszX = rx
@@ -540,7 +545,7 @@ class ClockEditActivity : Activity() {
         val leftS = midX - wNow * s / 2f
         val topS = clock.top + sy.t + clock.height / 2f + (fr.top - clock.height / 2f) * s
         val wMax = (sw - dp(6f) - leftS) / s
-        val hMax = (sh - dp(6f) - topS) / s
+        val hMax = (sh - dp(70f) - topS) / s
         val ex = if (dx > 0f) minOf(dx, maxOf(0f, wMax - wNow)) else dx
         val ey = if (dy > 0f) minOf(dy, maxOf(0f, hMax - hNow)) else dy
         val ic = cfg.ic > 0
@@ -569,6 +574,8 @@ class ClockEditActivity : Activity() {
                 root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 sg.v += 1.4f
                 kick()
+                clock.digits.alpha = 0.3f
+                clock.digits.animate().alpha(1f).setDuration(220).start()
             }
         } else {
             val r = ((wNow + ex) / wNow + (hNow + ey) / hNow) / 2f
@@ -847,7 +854,7 @@ class ClockEditActivity : Activity() {
         try {
             sb.progressTintList = ColorStateList.valueOf(Hx.BLUE)
             sb.thumbTintList = ColorStateList.valueOf(Hx.BLUE)
-            sb.progressBackgroundTintList = ColorStateList.valueOf(0x33000000)
+            sb.progressBackgroundTintList = ColorStateList.valueOf(0x40FFFFFF)
         } catch (e: Throwable) { RtLog.swallow(e) }
     }
 
@@ -856,7 +863,7 @@ class ClockEditActivity : Activity() {
         val g = GradientDrawable()
         g.shape = GradientDrawable.OVAL
         g.setColor(col)
-        g.setStroke(dp(if (sel) 3f else 1f), if (sel) Hx.BLUE else 0x33000000)
+        g.setStroke(dp(if (sel) 3f else 1f), if (sel) Hx.BLUE else 0x40FFFFFF)
         v.background = g
         v.setOnClickListener { click() }
         Hx.press(v)
@@ -979,8 +986,8 @@ class ClockEditActivity : Activity() {
             val sel = cfg.wght == f.w && cfg.wdth == f.wd && cfg.rond == f.ro && cfg.font == f.font
             val g = GradientDrawable()
             g.cornerRadius = dp(16f).toFloat()
-            g.setColor(0x14000000)
-            g.setStroke(dp(if (sel) 3f else 1f), if (sel) Hx.BLUE else 0x22000000)
+            g.setColor(0x1CFFFFFF)
+            g.setStroke(dp(if (sel) 3f else 1f), if (sel) Hx.BLUE else 0x33FFFFFF)
             t.background = g
             t.setOnClickListener {
                 cfg.wght = f.w; cfg.wdth = f.wd; cfg.rond = f.ro; cfg.font = f.font
@@ -1038,8 +1045,8 @@ class ClockEditActivity : Activity() {
             t.setPadding(0, dp(11f), 0, dp(11f))
             val g = GradientDrawable()
             g.cornerRadius = dp(14f).toFloat()
-            g.setColor(if (sel) 0x333D8BFF else 0x14000000)
-            g.setStroke(dp(if (sel) 2.5f else 1f), if (sel) Hx.BLUE else 0x22000000)
+            g.setColor(if (sel) 0x333D8BFF else 0x1CFFFFFF)
+            g.setStroke(dp(if (sel) 2.5f else 1f), if (sel) Hx.BLUE else 0x33FFFFFF)
             t.background = g
             t.setOnClickListener { cfg.fx = p.first; clock.applyConfig(cfg); fillBody() }
             Hx.press(t)
@@ -1089,8 +1096,8 @@ class ClockEditActivity : Activity() {
             t.setPadding(0, dp(10f), 0, dp(10f))
             val g = GradientDrawable()
             g.cornerRadius = dp(14f).toFloat()
-            g.setColor(if (sel) 0x333D8BFF else 0x14000000)
-            g.setStroke(dp(if (sel) 2.5f else 1f), if (sel) Hx.BLUE else 0x22000000)
+            g.setColor(if (sel) 0x333D8BFF else 0x1CFFFFFF)
+            g.setStroke(dp(if (sel) 2.5f else 1f), if (sel) Hx.BLUE else 0x33FFFFFF)
             t.background = g
             t.setOnClickListener { cfg.layout = p.first; cfg.ic = 0; clock.applyConfig(cfg); fillBody() }
             Hx.press(t)
@@ -1123,8 +1130,8 @@ class ClockEditActivity : Activity() {
         t.setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
         val g = GradientDrawable()
         g.cornerRadius = dp(40f).toFloat()
-        g.setColor(if (sel) 0x333D8BFF else 0x14000000)
-        g.setStroke(dp(if (sel) 2.5f else 1f), if (sel) Hx.BLUE else 0x22000000)
+        g.setColor(if (sel) 0x333D8BFF else 0x1CFFFFFF)
+        g.setStroke(dp(if (sel) 2.5f else 1f), if (sel) Hx.BLUE else 0x33FFFFFF)
         t.background = g
         t.setOnClickListener { click() }
         Hx.press(t)
@@ -1306,7 +1313,7 @@ class ClockEditActivity : Activity() {
         try {
             val st = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
             sw2.thumbTintList = ColorStateList(st, intArrayOf(Color.WHITE, 0xFFFFFFFF.toInt()))
-            sw2.trackTintList = ColorStateList(st, intArrayOf(Hx.BLUE, 0x44000000))
+            sw2.trackTintList = ColorStateList(st, intArrayOf(Hx.BLUE, 0x55FFFFFF))
         } catch (e: Throwable) { RtLog.swallow(e) }
         sw2.setOnCheckedChangeListener { _, v -> cb(v) }
         row.addView(sw2)
@@ -1562,10 +1569,10 @@ class FrostDrawable(private val bmp: Bitmap, private val r: Float, private val s
         val cm = ColorMatrix()
         cm.setSaturation(1.5f)
         p.colorFilter = ColorMatrixColorFilter(cm)
-        veil.color = 0xC8FFFFFF.toInt()
+        veil.color = 0xD0101216.toInt()
         edge.style = Paint.Style.STROKE
         edge.strokeWidth = 2f
-        edge.color = 0x99FFFFFF.toInt()
+        edge.color = 0x33FFFFFF
     }
 
     override fun draw(c: Canvas) {

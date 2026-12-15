@@ -879,6 +879,8 @@ class StudioClock(ctx: Context) : LinearLayout(ctx) {
     var resizing = false
         set(v) { field = v; invalidate() }
     var info = ""
+    /** Compensa la escala de la vista previa para que la etiqueta de medidas se lea. */
+    var uiScale = 1f
     private val op = Paint(Paint.ANTI_ALIAS_FLAG)
     private var cyc = RectF()
 
@@ -1084,16 +1086,17 @@ class StudioClock(ctx: Context) : LinearLayout(ctx) {
         // etiqueta de medidas: píldora en el centro del marco (no tapa la fecha ni la firma), con fundido
         if (ra > 0.02f && lastInfo.isNotEmpty()) {
             val tp = Paint(Paint.ANTI_ALIAS_FLAG)
-            tp.textSize = 12 * d
+            tp.textSize = 12 * d * uiScale
             tp.color = android.graphics.Color.argb((255 * ra).toInt(), 255, 255, 255)
             tp.textAlign = Paint.Align.CENTER
             val tw = tp.measureText(lastInfo)
             val mx = (r.left + r.right) / 2f
             val my = (r.top + r.bottom) / 2f
+            val u = uiScale
             val pb = Paint(Paint.ANTI_ALIAS_FLAG)
             pb.color = android.graphics.Color.argb((170 * ra).toInt(), 0, 0, 0)
-            c.drawRoundRect(RectF(mx - tw / 2f - 10 * d, my - 12 * d, mx + tw / 2f + 10 * d, my + 12 * d), 12 * d, 12 * d, pb)
-            c.drawText(lastInfo, mx, my + 4 * d, tp)
+            c.drawRoundRect(RectF(mx - tw / 2f - 10 * d * u, my - 12 * d * u, mx + tw / 2f + 10 * d * u, my + 12 * d * u), 12 * d * u, 12 * d * u, pb)
+            c.drawText(lastInfo, mx, my + 4 * d * u, tp)
         }
         if (more) postInvalidateOnAnimation()
     }
