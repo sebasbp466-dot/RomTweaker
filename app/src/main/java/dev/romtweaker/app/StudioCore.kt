@@ -383,6 +383,65 @@ object StudioColor {
 object StudioFx {
     private val blank: Bitmap by lazy { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
     const val AGSL = DigitsView.AGSL
+    /** Liquid glass del reloj: refracción en los bordes, dispersión cromática, brillo especular, sombra interior y sombra exterior. Requiere Android 13+. */
+    const val GLASS2 = """
+        uniform shader inp;
+        uniform shader wall;
+        uniform half4 c1;
+        uniform float tr;
+        uniform float hasWall;
+        uniform float rad;
+
+        float4 ringG(float2 p, float r) {
+            float gx = 0.0;
+            float gy = 0.0;
+            float m = 0.0;
+            for (int i = 0; i < 8; i++) {
+                float a = 0.78539816 * float(i);
+                float2 d = float2(cos(a), sin(a));
+                float s = inp.eval(p + d * r).a;
+                gx += s * d.x;
+                gy += s * d.y;
+                m += s;
+            }
+            return float4(gx / 8.0, gy / 8.0, m / 8.0, 0.0);
+        }
+
+        float3 wl(float2 q, float3 fb) {
+            if (hasWall > 0.5) { return float3(wall.eval(q).rgb); }
+            return fb;
+        }
+
+        half4 main(float2 p) {
+            half4 s = inp.eval(p);
+            float sa = s.a;
+            float4 g1 = ringG(p, rad);
+            float4 g2 = ringG(p, rad * 2.2);
+            float2 g = g1.xy + g2.xy * 0.6;
+            float gl = length(g);
+            float edge = smoothstep(0.02, 0.20, gl);
+            float2 n = float2(0.0, 0.0);
+            if (gl > 0.0001) { n = -g / gl; }
+            float3 fb = float3(c1.rgb) * 0.7;
+            float2 o = g * rad * 5.0;
+            float3 wr = float3(wl(p + o, fb).r, wl(p + o * 1.12, fb).g, wl(p + o * 1.24, fb).b);
+            float3 w0 = wl(p, fb);
+            float3 refr = mix(w0, wr, edge);
+            float veil = 0.10 + 0.30 * (1.0 - tr);
+            float3 body = mix(refr * 1.15 + 0.05, float3(c1.rgb), veil);
+            float2 L = normalize(float2(-0.55, -0.83));
+            float ndl = dot(n, L);
+            float spec = pow(max(ndl, 0.0), 1.6) * edge;
+            float shade = max(-ndl, 0.0) * edge;
+            body = body * (1.0 - 0.45 * shade) + float3(1.0) * (0.95 * spec + 0.10 * edge);
+            float a = sa * (0.90 - 0.35 * tr);
+            a = max(a, spec * 0.7);
+            float sh = (1.0 - sa) * g2.z * 0.35 * (0.5 + 0.5 * (1.0 - tr));
+            float outA = a + sh * (1.0 - a);
+            return half4(half3(body * a), half(outA));
+        }
+    """
+
     var lastError: String? = null
 
     fun needs(c: StudioCfg) = c.fx == "glass" || c.fx == "blend" || c.fx == "overlay"
@@ -393,18 +452,27 @@ object StudioFx {
             try {
                 if (!needs(cfg)) { v.setRenderEffect(null); return@post }
                 if (v.width == 0 || v.height == 0) return@post
-                val rs = RuntimeShader(AGSL)
                 val t = cfg.tr / 100f
                 val mode = when (cfg.fx) { "glass" -> 1f; "blend" -> 2f; "overlay" -> 3f; else -> 0f }
+                val g2 = mode == 1f
+                val rs = RuntimeShader(if (g2) GLASS2 else AGSL)
                 var a1 = 1f
                 var a2 = 1f
                 if (mode == 1f) { a1 = 0.9f * (1f - t) + 0.1f; a2 = 0.5f * (1f - t) + 0.05f }
                 val e2 = if (c2 != 0) c2 else c1
-                rs.setFloatUniform("h", v.height.toFloat())
-                rs.setFloatUniform("mode", mode)
+                if (!g2) {
+                    rs.setFloatUniform("h", v.height.toFloat())
+                    rs.setFloatUniform("mode", mode)
+                    rs.setFloatUniform("c2", Color.red(e2) / 255f, Color.green(e2) / 255f, Color.blue(e2) / 255f, a2)
+                }
                 rs.setFloatUniform("tr", t)
                 rs.setFloatUniform("c1", Color.red(c1) / 255f, Color.green(c1) / 255f, Color.blue(c1) / 255f, a1)
-                rs.setFloatUniform("c2", Color.red(e2) / 255f, Color.green(e2) / 255f, Color.blue(e2) / 255f, a2)
+                if (g2) {
+                    val dd = v.resources.displayMetrics.density
+                    val fac = when (cfg.layout) { "stack", "grid", "diag" -> 1f; "col" -> 0.78f; "words" -> 0.5f; else -> 0.55f }
+                    val gpx = cfg.size * dd * cfg.sc / 100f * fac
+                    rs.setFloatUniform("rad", (gpx * 0.03f).coerceIn(2f, 12f))
+                }
                 val wb = StudioWall.get(v.context)
                 val sh = BitmapShader(wb ?: blank, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                 if (wb != null) {
