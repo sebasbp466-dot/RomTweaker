@@ -39,7 +39,7 @@ class ClockMetrics(val sw: Int, val sh: Int, val gx: Int, val gy: Int, val gw: I
                 val bs = (0 until a.length()).joinToString(",") { a.getJSONObject(it).getDouble("base").toInt().toString() }
                 " [mv=" + j.optInt("mv", 0) + " gy=" + j.optInt("gy") + " gh=" + j.optInt("gh") + " bases=" + bs + "]"
             } catch (e: Throwable) { "" }
-            return "Medidas reales del reloj recibidas (hace " + min + " min). La vista previa usa su posición, tamaño y dígitos." + detalle
+            return "Medidas reales del reloj recibidas (hace " + min + " min). La vista previa usa su posición, tamaño y dígitos."
         }
     }
 }

@@ -1036,13 +1036,27 @@ class StudioClock(ctx: Context) : LinearLayout(ctx) {
         return r
     }
 
+    private var ha = 0f
+    private var ra = 0f
+    private var lastInfo = ""
+    private val argb = android.animation.ArgbEvaluator()
+
     override fun dispatchDraw(c: Canvas) {
         super.dispatchDraw(c)
         if (!edit) return
         val d = resources.displayMetrics.density
+        val tH = if (hot) 1f else 0f
+        val tR = if (resizing) 1f else 0f
+        var more = false
+        ha += (tH - ha) * 0.28f
+        ra += (tR - ra) * 0.28f
+        if (kotlin.math.abs(tH - ha) > 0.01f) more = true else ha = tH
+        if (kotlin.math.abs(tR - ra) > 0.01f) more = true else ra = tR
+        if (info.isNotEmpty()) lastInfo = info
         op.style = Paint.Style.STROKE
-        op.strokeWidth = (if (hot) 2.4f else 1.4f) * d
-        op.color = if (resizing) 0xFF3D8BFF.toInt() else if (hot) 0xFFFFFFFF.toInt() else 0xB3FFFFFF.toInt()
+        op.strokeWidth = (1.4f + 1.0f * ha) * d
+        val c1 = argb.evaluate(ha, 0xB3FFFFFF.toInt(), 0xFFFFFFFF.toInt()) as Int
+        op.color = argb.evaluate(ra, c1, 0xFF3D8BFF.toInt()) as Int
         val r = frame()
         c.drawRoundRect(r, 16 * d, 16 * d, op)
         if (dateTv.visibility == VISIBLE) {
@@ -1055,31 +1069,33 @@ class StudioClock(ctx: Context) : LinearLayout(ctx) {
         }
         // tirador de la esquina inferior derecha (como en HyperOS 4): arrástralo para cambiar ancho y alto; un toque cambia la disposición
         val rr = 16 * d
-        val kk = if (resizing) 1.25f else 1f
+        val kk = 1f + 0.25f * ra
         cyc.set(r.right - 32 * d, r.bottom - 32 * d, r.right + 16 * d, r.bottom + 16 * d)
         val ga = RectF(r.right - 2 * rr * kk, r.bottom - 2 * rr * kk, r.right, r.bottom)
         val hp = Paint(Paint.ANTI_ALIAS_FLAG)
         hp.style = Paint.Style.STROKE
         hp.strokeCap = Paint.Cap.ROUND
-        hp.strokeWidth = (if (resizing) 6f else 4.8f) * d
+        hp.strokeWidth = (4.8f + 1.2f * ra) * d
         hp.color = 0x55000000
         c.drawArc(ga, 0f, 90f, false, hp)
-        hp.strokeWidth = (if (resizing) 3.8f else 3.2f) * d
+        hp.strokeWidth = (3.2f + 0.6f * ra) * d
         hp.color = 0xFFFFFFFF.toInt()
         c.drawArc(ga, 0f, 90f, false, hp)
-        if (resizing && info.isNotEmpty()) {
+        // etiqueta de medidas: píldora en el centro del marco (no tapa la fecha ni la firma), con fundido
+        if (ra > 0.02f && lastInfo.isNotEmpty()) {
             val tp = Paint(Paint.ANTI_ALIAS_FLAG)
             tp.textSize = 12 * d
-            tp.color = 0xFFFFFFFF.toInt()
+            tp.color = android.graphics.Color.argb((255 * ra).toInt(), 255, 255, 255)
             tp.textAlign = Paint.Align.CENTER
-            val tw = tp.measureText(info)
+            val tw = tp.measureText(lastInfo)
             val mx = (r.left + r.right) / 2f
-            val my = r.top - 18 * d
+            val my = (r.top + r.bottom) / 2f
             val pb = Paint(Paint.ANTI_ALIAS_FLAG)
-            pb.color = 0xAA000000.toInt()
-            c.drawRoundRect(RectF(mx - tw / 2f - 10 * d, my - 12 * d, mx + tw / 2f + 10 * d, my + 10 * d), 11 * d, 11 * d, pb)
-            c.drawText(info, mx, my + 4 * d, tp)
+            pb.color = android.graphics.Color.argb((170 * ra).toInt(), 0, 0, 0)
+            c.drawRoundRect(RectF(mx - tw / 2f - 10 * d, my - 12 * d, mx + tw / 2f + 10 * d, my + 12 * d), 12 * d, 12 * d, pb)
+            c.drawText(lastInfo, mx, my + 4 * d, tp)
         }
+        if (more) postInvalidateOnAnimation()
     }
 
     override fun onAttachedToWindow() {

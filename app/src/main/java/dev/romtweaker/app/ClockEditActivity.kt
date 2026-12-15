@@ -369,6 +369,40 @@ class ClockEditActivity : Activity() {
         }
     }
 
+    private var sayTv: TextView? = null
+
+    /** Aviso breve en una píldora arriba (no tapa la barra de herramientas como el Toast del sistema). */
+    private fun say(msg: String) {
+        sayTv?.let { root.removeView(it) }
+        val t = TextView(this)
+        t.text = msg
+        t.setTextColor(0xFFFFFFFF.toInt())
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        t.gravity = Gravity.CENTER
+        t.maxLines = 2
+        t.setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
+        val g = GradientDrawable()
+        g.cornerRadius = dp(20f).toFloat()
+        g.setColor(0xCC1C1C20.toInt())
+        t.background = g
+        val lp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        lp.topMargin = dp(92f)
+        lp.leftMargin = dp(24f)
+        lp.rightMargin = dp(24f)
+        t.alpha = 0f
+        t.translationY = -dp(10f).toFloat()
+        root.addView(t, lp)
+        sayTv = t
+        t.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        val hold = (1500L + msg.length * 25L).coerceAtMost(4000L)
+        t.postDelayed({
+            if (t.parent != null) t.animate().alpha(0f).translationY(-dp(6f).toFloat()).setDuration(220).withEndAction {
+                if (sayTv === t) sayTv = null
+                root.removeView(t)
+            }.start()
+        }, hold)
+    }
+
     private fun kick() {
         if (ticking) return
         ticking = true
@@ -441,7 +475,7 @@ class ClockEditActivity : Activity() {
     private var rszY = 0f
     private var fxs = 100f
     private var fys = 100f
-    private val autoL = arrayOf("inline", "stack", "col")
+    private val autoL = arrayOf("inline", "stack")
 
     /** Si el marco se vuelve muy alto o muy ancho, cambia la disposición (línea / apilado / vertical) a la que menos deforma. */
     private fun autoLayout(wF: Float, hF: Float): Boolean {
@@ -533,6 +567,8 @@ class ClockEditActivity : Activity() {
                 cfg.xs = Math.round(fxs)
                 cfg.ys = Math.round(fys)
                 root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                sg.v += 1.4f
+                kick()
             }
         } else {
             val r = ((wNow + ex) / wNow + (hNow + ey) / hNow) / 2f
@@ -572,7 +608,7 @@ class ClockEditActivity : Activity() {
         snap()
         clock.applyConfig(cfg)
         root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        Toast.makeText(this, "Tamaño restablecido", Toast.LENGTH_SHORT).show()
+        say("Tamaño restablecido")
     }
 
     private fun hitClock(rx: Float, ry: Float): Boolean {
@@ -1032,12 +1068,12 @@ class ClockEditActivity : Activity() {
         val cpr = LinearLayout(this)
         cpr.addView(chip("Copiar estilo", false, 0f) {
             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("estilo", cfg.enc()))
-            Toast.makeText(this, "Estilo copiado", Toast.LENGTH_SHORT).show()
+            say("Estilo copiado")
         }, LinearLayout.LayoutParams(-2, -2).also { it.rightMargin = dp(8f) })
         cpr.addView(chip("Pegar estilo", false, 0f) {
             val t = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString() ?: ""
-            if (t.contains("layout=")) { val p = StudioCfg.parse(t); applyPreset(p); cfg.datef = p.datef; cfg.sig = p.sig; clock.applyConfig(cfg); Toast.makeText(this, "Estilo pegado", Toast.LENGTH_SHORT).show() }
-            else Toast.makeText(this, "No hay un estilo copiado", Toast.LENGTH_SHORT).show()
+            if (t.contains("layout=")) { val p = StudioCfg.parse(t); applyPreset(p); cfg.datef = p.datef; cfg.sig = p.sig; clock.applyConfig(cfg); say("Estilo pegado") }
+            else say("No hay un estilo copiado")
         }, LinearLayout.LayoutParams(-2, -2))
         body.addView(cpr)
         body.addView(lab("Disposición"))
@@ -1218,7 +1254,7 @@ class ClockEditActivity : Activity() {
         if (cfg.depth == 1 && (wz != 1f || wpx != 0f || wpy != 0f || wBlur != 0 || wBright != 0 || wSat != 100)) {
             cfg.depth = 0
             showDepth(false)
-            if (!depthWarned) { depthWarned = true; Toast.makeText(this, "Profundidad desactivada: el fondo cambió", Toast.LENGTH_SHORT).show() }
+            if (!depthWarned) { depthWarned = true; say("Profundidad desactivada: el fondo cambió") }
         }
     }
 
@@ -1349,7 +1385,7 @@ class ClockEditActivity : Activity() {
             i.addCategory(Intent.CATEGORY_OPENABLE)
             i.type = "image/*"
             startActivityForResult(i, 78)
-        } catch (e: Throwable) { Toast.makeText(this, "No se pudo abrir la galería", Toast.LENGTH_SHORT).show() }
+        } catch (e: Throwable) { say("No se pudo abrir la galería") }
     }
 
     override fun onActivityResult(rc: Int, res: Int, data: Intent?) {
@@ -1366,7 +1402,7 @@ class ClockEditActivity : Activity() {
             o2.inSampleSize = ss
             customBg = contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, o2) }
             if (customBg != null) selectBg(100)
-        } catch (e: Throwable) { Toast.makeText(this, "No se pudo leer la imagen", Toast.LENGTH_SHORT).show() }
+        } catch (e: Throwable) { say("No se pudo leer la imagen") }
     }
 
     // ---------- Profundidad (sujeto delante del reloj) ----------
@@ -1401,24 +1437,24 @@ class ClockEditActivity : Activity() {
         if (cfg.depth == 1) {
             cfg.depth = 0
             showDepth(false)
-            Toast.makeText(this, "Profundidad desactivada", Toast.LENGTH_SHORT).show()
+            say("Profundidad desactivada")
             return
         }
         val src = curWallBitmap()
-        if (src == null) { Toast.makeText(this, "No encuentro el fondo", Toast.LENGTH_SHORT).show(); return }
+        if (src == null) { say("No encuentro el fondo"); return }
         depthBusy = true
-        Toast.makeText(this, "Buscando el sujeto del fondo… (la primera vez descarga el modelo de Google)", Toast.LENGTH_LONG).show()
+        say("Buscando el sujeto del fondo…")
         Thread {
             val r = StudioDepth.segment(src)
             val enc = if (r.first != null) StudioDepth.encode(r.first!!) else ""
             runOnUiThread {
                 depthBusy = false
-                if (r.first == null) { Toast.makeText(this, "Profundidad: " + r.second, Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                if (r.first == null) { say("Profundidad: " + r.second); return@runOnUiThread }
                 depthFg = r.first
                 depthMask = enc
                 cfg.depth = 1
                 showDepth(true)
-                Toast.makeText(this, "Profundidad activada: el sujeto va delante del reloj", Toast.LENGTH_SHORT).show()
+                say("Profundidad activada: el sujeto va delante del reloj")
             }
         }.start()
     }
@@ -1460,7 +1496,7 @@ class ClockEditActivity : Activity() {
     }
 
     private fun undo() {
-        if (hist.size <= 1) { Toast.makeText(this, "Nada que deshacer", Toast.LENGTH_SHORT).show(); return }
+        if (hist.size <= 1) { say("Nada que deshacer"); return }
         hist.removeAt(hist.size - 1)
         cfg.assign(StudioCfg.parse(hist[hist.size - 1]))
         updatePos()
@@ -1474,7 +1510,7 @@ class ClockEditActivity : Activity() {
         val l = StudioPresets.all.filter { it.cfg.ic == 0 }
         val p = l[java.util.Random().nextInt(l.size)]
         applyPreset(p.cfg)
-        Toast.makeText(this, "Sorpresa: " + p.name + " (" + p.cat + ")", Toast.LENGTH_SHORT).show()
+        say("Sorpresa: " + p.name + " (" + p.cat + ")")
         root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
@@ -1503,7 +1539,7 @@ class ClockEditActivity : Activity() {
             StudioWall.reset()
             val pushed = StudioPush.push(p)
             runOnUiThread {
-                Toast.makeText(this, if (!ok) "No pude cambiar el fondo" else if (pushed) "Aplicado. Bloquea la pantalla para verlo" else "Guardado, pero el módulo LSPosed no está activo", Toast.LENGTH_LONG).show()
+                say(if (!ok) "No pude cambiar el fondo" else if (pushed) "Aplicado. Bloquea la pantalla para verlo" else "Guardado, pero el módulo LSPosed no está activo")
                 setResult(RESULT_OK)
                 topBar.animate().alpha(0f).setDuration(160).start()
                 bottomBar.animate().alpha(0f).setDuration(160).start()
