@@ -383,7 +383,7 @@ object StudioColor {
 object StudioFx {
     private val blank: Bitmap by lazy { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
     const val AGSL = DigitsView.AGSL
-    /** Liquid glass del reloj: refracción en los bordes, dispersión cromática, brillo especular, sombra interior y sombra exterior. Requiere Android 13+. */
+    /** Cristal del reloj: vidrio esmerilado (blur del fondo, como AOSP) + refracción suave en el borde + brillo fino y sombra. Requiere Android 13+. */
     const val GLASS2 = """
         uniform shader inp;
         uniform shader wall;
@@ -391,6 +391,7 @@ object StudioFx {
         uniform float tr;
         uniform float hasWall;
         uniform float rad;
+        uniform float blurR;
 
         float4 ringG(float2 p, float r) {
             float gx = 0.0;
@@ -412,31 +413,43 @@ object StudioFx {
             return fb;
         }
 
+        float3 blurWall(float2 p, float r, float3 fb) {
+            float3 s = wl(p, fb);
+            float3 r1 = float3(0.0);
+            float3 r2 = float3(0.0);
+            for (int i = 0; i < 8; i++) {
+                float a = 0.78539816 * float(i) + 0.3;
+                float2 d = float2(cos(a), sin(a));
+                r1 += wl(p + d * r * 0.5, fb);
+                r2 += wl(p + d * r, fb);
+            }
+            return (s + r1 + r2) / 17.0;
+        }
+
         half4 main(float2 p) {
             half4 s = inp.eval(p);
             float sa = s.a;
             float4 g1 = ringG(p, rad);
-            float4 g2 = ringG(p, rad * 2.2);
-            float2 g = g1.xy + g2.xy * 0.6;
+            float4 g2 = ringG(p, rad * 2.0);
+            float2 g = g1.xy + g2.xy * 0.5;
             float gl = length(g);
-            float edge = smoothstep(0.02, 0.20, gl);
+            float edge = smoothstep(0.03, 0.22, gl);
             float2 n = float2(0.0, 0.0);
             if (gl > 0.0001) { n = -g / gl; }
             float3 fb = float3(c1.rgb) * 0.7;
-            float2 o = g * rad * 5.0;
-            float3 wr = float3(wl(p + o, fb).r, wl(p + o * 1.12, fb).g, wl(p + o * 1.24, fb).b);
-            float3 w0 = wl(p, fb);
-            float3 refr = mix(w0, wr, edge);
-            float veil = 0.10 + 0.30 * (1.0 - tr);
-            float3 body = mix(refr * 1.15 + 0.05, float3(c1.rgb), veil);
+            float2 o = g * rad * 3.0;
+            float3 bl = blurWall(p + o, blurR, fb);
+            float3 body = bl * 1.18 + 0.10;
+            float veil = 0.16 + 0.34 * (1.0 - tr);
+            body = mix(body, float3(c1.rgb), veil);
             float2 L = normalize(float2(-0.55, -0.83));
             float ndl = dot(n, L);
-            float spec = pow(max(ndl, 0.0), 1.6) * edge;
+            float spec = pow(max(ndl, 0.0), 2.2) * edge;
             float shade = max(-ndl, 0.0) * edge;
-            body = body * (1.0 - 0.45 * shade) + float3(1.0) * (0.95 * spec + 0.10 * edge);
-            float a = sa * (0.90 - 0.35 * tr);
-            a = max(a, spec * 0.7);
-            float sh = (1.0 - sa) * g2.z * 0.35 * (0.5 + 0.5 * (1.0 - tr));
+            body = body * (1.0 - 0.25 * shade) + float3(1.0) * (0.60 * spec + 0.08 * edge);
+            float a = sa * (0.94 - 0.30 * tr);
+            a = max(a, spec * 0.45);
+            float sh = (1.0 - sa) * g2.z * 0.22;
             float outA = a + sh * (1.0 - a);
             return half4(half3(body * a), half(outA));
         }
@@ -471,7 +484,8 @@ object StudioFx {
                     val dd = v.resources.displayMetrics.density
                     val fac = when (cfg.layout) { "stack", "grid", "diag" -> 1f; "col" -> 0.78f; "words" -> 0.5f; else -> 0.55f }
                     val gpx = cfg.size * dd * cfg.sc / 100f * fac
-                    rs.setFloatUniform("rad", (gpx * 0.03f).coerceIn(2f, 12f))
+                    rs.setFloatUniform("rad", (gpx * 0.012f).coerceIn(1.5f, 4f))
+                    rs.setFloatUniform("blurR", (gpx * 0.07f).coerceIn(6f, 30f))
                 }
                 val wb = StudioWall.get(v.context)
                 val sh = BitmapShader(wb ?: blank, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
