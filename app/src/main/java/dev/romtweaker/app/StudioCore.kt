@@ -384,61 +384,63 @@ object StudioFx {
     private val blank: Bitmap by lazy { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
     const val AGSL = DigitsView.AGSL
     /**
-     * Cristal del reloj (ideas de Kyant0/AndroidLiquidGlass, Apache-2.0): el borde del dígito refracta el fondo nítido (lente),
-     * el interior es vidrio esmerilado con vibrancia, y hay un aro de luz alrededor con luz direccional + sombra interior y exterior.
-     * La forma del dígito aporta la "altura": se estima con el alfa en 6 puntos. Requiere Android 13+.
+     * Liquid glass del reloj (técnica de Kyant0/AndroidLiquidGlass, Apache-2.0, y su demo de reloj de bloqueo):
+     * se precalcula la distancia de cada punto al borde del dígito (SDF, en Kotlin, solo al cambiar tamaño u hora).
+     * El centro es transparente y deja pasar el fondo; en la banda del borde la luz se dobla (lente con perfil circular),
+     * con dispersión de color, vibrancia, un lavado blanco leve, luces finas (arriba-izquierda / abajo-derecha) y sombra exterior.
+     * Requiere Android 13+.
      */
     const val GLASS2 = """
         uniform shader inp;
+        uniform shader sdf;
         uniform shader wall;
-        uniform shader wallS;
         uniform half4 c1;
         uniform float tr;
         uniform float hasWall;
-        uniform float rad;
+        uniform float dmax;
+        uniform float kstep;
+        uniform float amt;
+
+        float3 wl(float2 q, float3 fb) {
+            if (hasWall > 0.5) { return float3(wall.eval(q).rgb); }
+            return fb;
+        }
 
         half4 main(float2 p) {
             half4 s = inp.eval(p);
             float sa = s.a;
-            float gx = 0.0;
-            float gy = 0.0;
-            float m = 0.0;
-            for (int i = 0; i < 6; i++) {
-                float a = 1.0471976 * float(i);
-                float2 d = float2(cos(a), sin(a));
-                float v = inp.eval(p + d * rad).a;
-                gx += v * d.x;
-                gy += v * d.y;
-                m += v;
-            }
-            float2 g = float2(gx, gy) / 6.0;
-            m = m / 6.0;
+            float d = sdf.eval(p).r * dmax;
+            float gx = sdf.eval(p + float2(kstep, 0.0)).r - sdf.eval(p - float2(kstep, 0.0)).r;
+            float gy = sdf.eval(p + float2(0.0, kstep)).r - sdf.eval(p - float2(0.0, kstep)).r;
+            float2 g = float2(gx, gy);
             float gl = length(g);
-            float edge = smoothstep(0.04, 0.24, gl);
             float2 n = float2(0.0, 0.0);
-            if (gl > 0.0001) { n = -g / gl; }
-            float depth = smoothstep(0.55, 1.0, m);
-            float3 fb = float3(c1.rgb) * 0.6;
-            float3 blur = fb;
-            float3 sharp = fb;
-            if (hasWall > 0.5) {
-                blur = float3(wall.eval(p).rgb);
-                sharp = float3(wallS.eval(p + g * rad * 7.0).rgb);
-            }
-            float lum = dot(blur, float3(0.299, 0.587, 0.114));
-            float3 frost = mix(float3(lum), blur, 1.35) * 1.15 + 0.12;
-            float3 body = mix(sharp * 1.08 + 0.04, frost, depth);
-            float veil = 0.16 + 0.22 * (1.0 - tr);
-            body = mix(body, float3(c1.rgb), veil);
-            float ndl = dot(n, normalize(float2(-0.55, -0.83)));
-            float rim = edge * (0.30 + 0.70 * pow(max(ndl, 0.0), 1.5));
-            float shade = max(-ndl, 0.0) * edge;
-            body = body * (1.0 - 0.30 * shade) + float3(1.0) * (0.85 * rim);
-            float a2 = sa * (0.97 - 0.30 * tr);
-            a2 = min(1.0, a2 + sa * rim * 0.30);
-            float sh = (1.0 - sa) * m * 0.22;
-            float outA = a2 + sh * (1.0 - a2);
-            return half4(half3(body * a2), half(outA));
+            if (gl > 0.0001) { n = g / gl; }
+            float band = max(dmax * 0.67, 1.0);
+            float t = clamp(d / band, 0.0, 1.0);
+            float x = 1.0 - t;
+            float inten = 1.0 - sqrt(max(0.0, 1.0 - x * x));
+            float2 o = n * inten * amt;
+            float3 fb = float3(c1.rgb) * 0.7;
+            float3 col = float3(wl(p + o * 0.88, fb).r, wl(p + o, fb).g, wl(p + o * 1.12, fb).b);
+            float lum = dot(col, float3(0.299, 0.587, 0.114));
+            col = mix(float3(lum), col, 1.45);
+            col = col * (1.06 + 0.10 * inten) + 0.03;
+            col = mix(col, float3(c1.rgb), 0.08 + 0.14 * (1.0 - tr));
+            float2 L = normalize(float2(-0.6, -0.8));
+            float dl = abs(dot(n, L));
+            float ring = 1.0 - smoothstep(0.0, 0.32, t);
+            float spec = pow(dl, 2.0) * ring;
+            float inset = smoothstep(0.30, 0.50, t) * (1.0 - smoothstep(0.50, 0.80, t));
+            col = col + float3(1.0) * (0.80 * spec + 0.10 * inset);
+            float a = sa * (1.0 - 0.35 * tr);
+            float sr = max(2.0, dmax * 0.5);
+            float2 sp = p - float2(sr * 0.5, sr * 0.8);
+            float sm = inp.eval(sp + float2(sr, 0.0)).a + inp.eval(sp - float2(sr, 0.0)).a
+                     + inp.eval(sp + float2(0.0, sr)).a + inp.eval(sp - float2(0.0, sr)).a;
+            float sh = (1.0 - sa) * sm * 0.25 * 0.38;
+            float outA = a + sh * (1.0 - a);
+            return half4(half3(col * a), half(outA));
         }
     """
 
@@ -461,6 +463,80 @@ object StudioFx {
 
     fun needs(c: StudioCfg) = c.fx == "glass" || c.fx == "blend" || c.fx == "overlay"
 
+    private class SdfPack(val bmp: Bitmap, val bw: Int, val bh: Int, val dmax: Float)
+
+    /** Dibuja la vista (solo los glifos) a baja resolución y calcula la distancia interior al borde (chamfer 2 pasadas). */
+    private fun buildSdf(v: View): SdfPack? {
+        val w = v.width
+        val h = v.height
+        if (w <= 0 || h <= 0) return null
+        val sc = minOf(1f, 160f / maxOf(w, h).toFloat())
+        val bw = maxOf(4, (w * sc).toInt())
+        val bh = maxOf(4, (h * sc).toInt())
+        val mask = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(mask)
+        cv.scale(bw / w.toFloat(), bh / h.toFloat())
+        v.draw(cv)
+        val px = IntArray(bw * bh)
+        mask.getPixels(px, 0, bw, 0, 0, bw, bh)
+        mask.recycle()
+        val big = 1e6f
+        val d = FloatArray(bw * bh)
+        for (i in px.indices) d[i] = if ((px[i] ushr 24) >= 128) big else 0f
+        val a = 1f
+        val b = 1.4142f
+        for (y in 0 until bh) {
+            for (x in 0 until bw) {
+                val i = y * bw + x
+                if (d[i] == 0f) continue
+                var m = d[i]
+                if (x > 0) m = minOf(m, d[i - 1] + a)
+                if (y > 0) {
+                    m = minOf(m, d[i - bw] + a)
+                    if (x > 0) m = minOf(m, d[i - bw - 1] + b)
+                    if (x < bw - 1) m = minOf(m, d[i - bw + 1] + b)
+                }
+                d[i] = m
+            }
+        }
+        for (y in bh - 1 downTo 0) {
+            for (x in bw - 1 downTo 0) {
+                val i = y * bw + x
+                if (d[i] == 0f) continue
+                var m = d[i]
+                if (x < bw - 1) m = minOf(m, d[i + 1] + a)
+                if (y < bh - 1) {
+                    m = minOf(m, d[i + bw] + a)
+                    if (x < bw - 1) m = minOf(m, d[i + bw + 1] + b)
+                    if (x > 0) m = minOf(m, d[i + bw - 1] + b)
+                }
+                d[i] = m
+            }
+        }
+        var mx = 0f
+        for (i in d.indices) { if (d[i] >= big / 2f) d[i] = 0f; if (d[i] > mx) mx = d[i] }
+        if (mx < 0.5f) return null
+        val out = IntArray(bw * bh)
+        for (i in d.indices) out[i] = 0xFF000000.toInt() or ((d[i] / mx * 255f).toInt().coerceIn(0, 255) shl 16)
+        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(out, 0, bw, 0, 0, bw, bh)
+        return SdfPack(bmp, bw, bh, mx * (w / bw.toFloat()))
+    }
+
+    private fun wallShader(v: View, wb: Bitmap, linear: Boolean): BitmapShader {
+        val sh = BitmapShader(wb, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        if (linear && Build.VERSION.SDK_INT >= 33) { try { sh.setFilterMode(BitmapShader.FILTER_MODE_LINEAR) } catch (e: Throwable) { RtLog.swallow(e) } }
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        val dm = v.resources.displayMetrics
+        val s = maxOf(dm.widthPixels / wb.width.toFloat(), dm.heightPixels / wb.height.toFloat())
+        val mx = Matrix()
+        mx.setScale(s, s)
+        mx.postTranslate((dm.widthPixels - wb.width * s) / 2f - loc[0], (dm.heightPixels - wb.height * s) / 2f - loc[1])
+        sh.setLocalMatrix(mx)
+        return sh
+    }
+
     fun apply(v: View, cfg: StudioCfg, c1: Int, c2: Int) {
         if (Build.VERSION.SDK_INT < 33) return
         v.post {
@@ -470,6 +546,8 @@ object StudioFx {
                 val t = cfg.tr / 100f
                 val mode = when (cfg.fx) { "glass" -> 1f; "blend" -> 2f; "overlay" -> 3f; else -> 0f }
                 val g2 = mode == 1f
+                val pack = if (g2) buildSdf(v) else null
+                if (g2 && pack == null) { v.setRenderEffect(null); return@post }
                 val rs = (if (g2) rsG2 else rsOld).getOrPut(v) { RuntimeShader(if (g2) GLASS2 else AGSL) }
                 var a1 = 1f
                 var a2 = 1f
@@ -482,42 +560,20 @@ object StudioFx {
                 }
                 rs.setFloatUniform("tr", t)
                 rs.setFloatUniform("c1", Color.red(c1) / 255f, Color.green(c1) / 255f, Color.blue(c1) / 255f, a1)
-                if (g2) {
-                    val dd = v.resources.displayMetrics.density
-                    val fac = when (cfg.layout) { "stack", "grid", "diag" -> 1f; "col" -> 0.78f; "words" -> 0.5f; else -> 0.55f }
-                    val gpx = cfg.size * dd * cfg.sc / 100f * fac
-                    rs.setFloatUniform("rad", (gpx * 0.010f).coerceIn(1.5f, 3.5f))
-                }
-                val wb0 = StudioWall.get(v.context)
-                val wb = if (g2 && wb0 != null) blurred(wb0) else wb0
-                val sh = BitmapShader(wb ?: blank, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                if (g2 && Build.VERSION.SDK_INT >= 33) { try { sh.setFilterMode(BitmapShader.FILTER_MODE_LINEAR) } catch (e: Throwable) { RtLog.swallow(e) } }
-                if (wb != null) {
-                    val loc = IntArray(2)
-                    v.getLocationOnScreen(loc)
-                    val dm = v.resources.displayMetrics
-                    val s = maxOf(dm.widthPixels / wb.width.toFloat(), dm.heightPixels / wb.height.toFloat())
-                    val mx = Matrix()
-                    mx.setScale(s, s)
-                    mx.postTranslate((dm.widthPixels - wb.width * s) / 2f - loc[0], (dm.heightPixels - wb.height * s) / 2f - loc[1])
-                    sh.setLocalMatrix(mx)
-                }
-                rs.setInputShader("wall", sh)
-                if (g2) {
-                    val sh2 = BitmapShader(wb0 ?: blank, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                    if (wb0 != null) {
-                        val loc2 = IntArray(2)
-                        v.getLocationOnScreen(loc2)
-                        val dm2 = v.resources.displayMetrics
-                        val s2 = maxOf(dm2.widthPixels / wb0.width.toFloat(), dm2.heightPixels / wb0.height.toFloat())
-                        val mx2 = Matrix()
-                        mx2.setScale(s2, s2)
-                        mx2.postTranslate((dm2.widthPixels - wb0.width * s2) / 2f - loc2[0], (dm2.heightPixels - wb0.height * s2) / 2f - loc2[1])
-                        sh2.setLocalMatrix(mx2)
-                    }
-                    rs.setInputShader("wallS", sh2)
-                }
+                val wb = StudioWall.get(v.context)
+                rs.setInputShader("wall", wallShader(v, wb ?: blank, g2))
                 rs.setFloatUniform("hasWall", if (wb != null) 1f else 0f)
+                if (g2 && pack != null) {
+                    val sd = BitmapShader(pack.bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    if (Build.VERSION.SDK_INT >= 33) { try { sd.setFilterMode(BitmapShader.FILTER_MODE_LINEAR) } catch (e: Throwable) { RtLog.swallow(e) } }
+                    val mx = Matrix()
+                    mx.setScale(v.width / pack.bw.toFloat(), v.height / pack.bh.toFloat())
+                    sd.setLocalMatrix(mx)
+                    rs.setInputShader("sdf", sd)
+                    rs.setFloatUniform("dmax", pack.dmax)
+                    rs.setFloatUniform("kstep", v.width / pack.bw.toFloat())
+                    rs.setFloatUniform("amt", pack.dmax * 1.1f + 2f)
+                }
                 v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(rs, "inp"))
             } catch (e: Throwable) {
                 lastError = e.toString()
