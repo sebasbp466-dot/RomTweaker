@@ -383,7 +383,7 @@ object StudioColor {
 object StudioFx {
     private val blank: Bitmap by lazy { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
     const val AGSL = DigitsView.AGSL
-    /** Cristal del reloj: vidrio esmerilado (blur del fondo, como AOSP) + refracción suave en el borde + brillo fino y sombra. Requiere Android 13+. */
+    /** Cristal del reloj: relleno blanco translúcido (estilo AOSP) con un toque del fondo, brillo fino en el borde superior izquierdo y sombra suave. Ligero: 7 lecturas por píxel. Requiere Android 13+. */
     const val GLASS2 = """
         uniform shader inp;
         uniform shader wall;
@@ -391,69 +391,56 @@ object StudioFx {
         uniform float tr;
         uniform float hasWall;
         uniform float rad;
-        uniform float blurR;
-
-        float4 ringG(float2 p, float r) {
-            float gx = 0.0;
-            float gy = 0.0;
-            float m = 0.0;
-            for (int i = 0; i < 8; i++) {
-                float a = 0.78539816 * float(i);
-                float2 d = float2(cos(a), sin(a));
-                float s = inp.eval(p + d * r).a;
-                gx += s * d.x;
-                gy += s * d.y;
-                m += s;
-            }
-            return float4(gx / 8.0, gy / 8.0, m / 8.0, 0.0);
-        }
-
-        float3 wl(float2 q, float3 fb) {
-            if (hasWall > 0.5) { return float3(wall.eval(q).rgb); }
-            return fb;
-        }
-
-        float3 blurWall(float2 p, float r, float3 fb) {
-            float3 s = wl(p, fb);
-            float3 r1 = float3(0.0);
-            float3 r2 = float3(0.0);
-            for (int i = 0; i < 8; i++) {
-                float a = 0.78539816 * float(i) + 0.3;
-                float2 d = float2(cos(a), sin(a));
-                r1 += wl(p + d * r * 0.5, fb);
-                r2 += wl(p + d * r, fb);
-            }
-            return (s + r1 + r2) / 17.0;
-        }
 
         half4 main(float2 p) {
             half4 s = inp.eval(p);
             float sa = s.a;
-            float4 g1 = ringG(p, rad);
-            float4 g2 = ringG(p, rad * 2.0);
-            float2 g = g1.xy + g2.xy * 0.5;
+            float gx = 0.0;
+            float gy = 0.0;
+            float m = 0.0;
+            for (int i = 0; i < 6; i++) {
+                float a = 1.0471976 * float(i);
+                float2 d = float2(cos(a), sin(a));
+                float v = inp.eval(p + d * rad).a;
+                gx += v * d.x;
+                gy += v * d.y;
+                m += v;
+            }
+            float2 g = float2(gx, gy) / 6.0;
+            m = m / 6.0;
             float gl = length(g);
-            float edge = smoothstep(0.03, 0.22, gl);
+            float edge = smoothstep(0.04, 0.24, gl);
             float2 n = float2(0.0, 0.0);
             if (gl > 0.0001) { n = -g / gl; }
-            float3 fb = float3(c1.rgb) * 0.7;
-            float2 o = g * rad * 3.0;
-            float3 bl = blurWall(p + o, blurR, fb);
-            float3 body = bl * 1.18 + 0.10;
-            float veil = 0.16 + 0.34 * (1.0 - tr);
-            body = mix(body, float3(c1.rgb), veil);
-            float2 L = normalize(float2(-0.55, -0.83));
-            float ndl = dot(n, L);
-            float spec = pow(max(ndl, 0.0), 2.2) * edge;
+            float3 wb = float3(0.5);
+            if (hasWall > 0.5) { wb = float3(wall.eval(p).rgb); }
+            float3 body = mix(float3(c1.rgb), wb * 1.1 + 0.08, 0.22);
+            float ndl = dot(n, normalize(float2(-0.55, -0.83)));
+            float spec = pow(max(ndl, 0.0), 2.0) * edge;
             float shade = max(-ndl, 0.0) * edge;
-            body = body * (1.0 - 0.25 * shade) + float3(1.0) * (0.60 * spec + 0.08 * edge);
-            float a = sa * (0.94 - 0.30 * tr);
-            a = max(a, spec * 0.45);
-            float sh = (1.0 - sa) * g2.z * 0.22;
-            float outA = a + sh * (1.0 - a);
-            return half4(half3(body * a), half(outA));
+            body = body * (1.0 - 0.15 * shade) + float3(1.0) * (0.5 * spec);
+            float a2 = sa * (0.84 - 0.52 * tr);
+            a2 = min(1.0, a2 + sa * spec * 0.35);
+            float sh = (1.0 - sa) * m * 0.18;
+            float outA = a2 + sh * (1.0 - a2);
+            return half4(half3(body * a2), half(outA));
         }
     """
+
+    private val rsG2 = java.util.WeakHashMap<View, RuntimeShader>()
+    private val rsOld = java.util.WeakHashMap<View, RuntimeShader>()
+    private var blurSrc: Bitmap? = null
+    private var blurOut: Bitmap? = null
+
+    /** Fondo reducido 1/16: al estirarlo con filtro lineal queda desenfocado con una sola lectura. */
+    private fun blurred(src: Bitmap): Bitmap {
+        val o = blurOut
+        if (blurSrc === src && o != null) return o
+        val sm = Bitmap.createScaledBitmap(src, maxOf(8, src.width / 16), maxOf(8, src.height / 16), true)
+        blurSrc = src
+        blurOut = sm
+        return sm
+    }
 
     var lastError: String? = null
 
@@ -468,7 +455,7 @@ object StudioFx {
                 val t = cfg.tr / 100f
                 val mode = when (cfg.fx) { "glass" -> 1f; "blend" -> 2f; "overlay" -> 3f; else -> 0f }
                 val g2 = mode == 1f
-                val rs = RuntimeShader(if (g2) GLASS2 else AGSL)
+                val rs = (if (g2) rsG2 else rsOld).getOrPut(v) { RuntimeShader(if (g2) GLASS2 else AGSL) }
                 var a1 = 1f
                 var a2 = 1f
                 if (mode == 1f) { a1 = 0.9f * (1f - t) + 0.1f; a2 = 0.5f * (1f - t) + 0.05f }
@@ -484,11 +471,12 @@ object StudioFx {
                     val dd = v.resources.displayMetrics.density
                     val fac = when (cfg.layout) { "stack", "grid", "diag" -> 1f; "col" -> 0.78f; "words" -> 0.5f; else -> 0.55f }
                     val gpx = cfg.size * dd * cfg.sc / 100f * fac
-                    rs.setFloatUniform("rad", (gpx * 0.012f).coerceIn(1.5f, 4f))
-                    rs.setFloatUniform("blurR", (gpx * 0.07f).coerceIn(6f, 30f))
+                    rs.setFloatUniform("rad", (gpx * 0.010f).coerceIn(1.5f, 3.5f))
                 }
-                val wb = StudioWall.get(v.context)
+                val wb0 = StudioWall.get(v.context)
+                val wb = if (g2 && wb0 != null) blurred(wb0) else wb0
                 val sh = BitmapShader(wb ?: blank, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                if (g2 && Build.VERSION.SDK_INT >= 33) { try { sh.setFilterMode(BitmapShader.FILTER_MODE_LINEAR) } catch (e: Throwable) { RtLog.swallow(e) } }
                 if (wb != null) {
                     val loc = IntArray(2)
                     v.getLocationOnScreen(loc)
