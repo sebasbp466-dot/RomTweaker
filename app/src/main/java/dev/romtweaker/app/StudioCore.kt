@@ -383,10 +383,15 @@ object StudioColor {
 object StudioFx {
     private val blank: Bitmap by lazy { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
     const val AGSL = DigitsView.AGSL
-    /** Cristal del reloj: relleno blanco translúcido (estilo AOSP) con un toque del fondo, brillo fino en el borde superior izquierdo y sombra suave. Ligero: 7 lecturas por píxel. Requiere Android 13+. */
+    /**
+     * Cristal del reloj (ideas de Kyant0/AndroidLiquidGlass, Apache-2.0): el borde del dígito refracta el fondo nítido (lente),
+     * el interior es vidrio esmerilado con vibrancia, y hay un aro de luz alrededor con luz direccional + sombra interior y exterior.
+     * La forma del dígito aporta la "altura": se estima con el alfa en 6 puntos. Requiere Android 13+.
+     */
     const val GLASS2 = """
         uniform shader inp;
         uniform shader wall;
+        uniform shader wallS;
         uniform half4 c1;
         uniform float tr;
         uniform float hasWall;
@@ -412,16 +417,26 @@ object StudioFx {
             float edge = smoothstep(0.04, 0.24, gl);
             float2 n = float2(0.0, 0.0);
             if (gl > 0.0001) { n = -g / gl; }
-            float3 wb = float3(0.5);
-            if (hasWall > 0.5) { wb = float3(wall.eval(p).rgb); }
-            float3 body = mix(float3(c1.rgb), wb * 1.1 + 0.08, 0.22);
+            float depth = smoothstep(0.55, 1.0, m);
+            float3 fb = float3(c1.rgb) * 0.6;
+            float3 blur = fb;
+            float3 sharp = fb;
+            if (hasWall > 0.5) {
+                blur = float3(wall.eval(p).rgb);
+                sharp = float3(wallS.eval(p + g * rad * 7.0).rgb);
+            }
+            float lum = dot(blur, float3(0.299, 0.587, 0.114));
+            float3 frost = mix(float3(lum), blur, 1.35) * 1.15 + 0.12;
+            float3 body = mix(sharp * 1.08 + 0.04, frost, depth);
+            float veil = 0.16 + 0.22 * (1.0 - tr);
+            body = mix(body, float3(c1.rgb), veil);
             float ndl = dot(n, normalize(float2(-0.55, -0.83)));
-            float spec = pow(max(ndl, 0.0), 2.0) * edge;
+            float rim = edge * (0.30 + 0.70 * pow(max(ndl, 0.0), 1.5));
             float shade = max(-ndl, 0.0) * edge;
-            body = body * (1.0 - 0.15 * shade) + float3(1.0) * (0.5 * spec);
-            float a2 = sa * (0.84 - 0.52 * tr);
-            a2 = min(1.0, a2 + sa * spec * 0.35);
-            float sh = (1.0 - sa) * m * 0.18;
+            body = body * (1.0 - 0.30 * shade) + float3(1.0) * (0.85 * rim);
+            float a2 = sa * (0.97 - 0.30 * tr);
+            a2 = min(1.0, a2 + sa * rim * 0.30);
+            float sh = (1.0 - sa) * m * 0.22;
             float outA = a2 + sh * (1.0 - a2);
             return half4(half3(body * a2), half(outA));
         }
@@ -488,6 +503,20 @@ object StudioFx {
                     sh.setLocalMatrix(mx)
                 }
                 rs.setInputShader("wall", sh)
+                if (g2) {
+                    val sh2 = BitmapShader(wb0 ?: blank, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    if (wb0 != null) {
+                        val loc2 = IntArray(2)
+                        v.getLocationOnScreen(loc2)
+                        val dm2 = v.resources.displayMetrics
+                        val s2 = maxOf(dm2.widthPixels / wb0.width.toFloat(), dm2.heightPixels / wb0.height.toFloat())
+                        val mx2 = Matrix()
+                        mx2.setScale(s2, s2)
+                        mx2.postTranslate((dm2.widthPixels - wb0.width * s2) / 2f - loc2[0], (dm2.heightPixels - wb0.height * s2) / 2f - loc2[1])
+                        sh2.setLocalMatrix(mx2)
+                    }
+                    rs.setInputShader("wallS", sh2)
+                }
                 rs.setFloatUniform("hasWall", if (wb != null) 1f else 0f)
                 v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(rs, "inp"))
             } catch (e: Throwable) {
